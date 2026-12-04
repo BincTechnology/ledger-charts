@@ -11,45 +11,45 @@
 </head>
 <body>
   <header class="bar">
-    <div class="modes" role="tablist" aria-label="Chart source">
-      <button type="button" role="tab" data-mode="selection" title="Chart the symbol in the selected row">Selection</button>
-      <button type="button" role="tab" data-mode="positions" title="Every symbol in your open trades and holdings">Positions</button>
-      <button type="button" role="tab" data-mode="watchlist" title="Your own list of symbols">Watchlist</button>
-    </div>
-    <button type="button" id="pinBtn" class="icon" title="Pin: stop following the selection" aria-pressed="false">📌</button>
+    <select id="layoutSel" title="Layout" aria-label="Layout"></select>
+    <input id="focusInput" type="text" spellcheck="false" autocomplete="off" placeholder="Symbol"
+           title="Type a symbol and press Enter (pins it)" aria-label="Focus symbol" />
+    <button type="button" id="pinBtn" class="icon" title="Pin: stop following the Excel selection" aria-pressed="false">📌</button>
   </header>
 
   <div id="status" class="status" aria-live="polite">Starting…</div>
 
-  <main id="chartHost" class="chart-host">
-    <div class="empty">Select a cell in a ledger table to chart its symbol.</div>
-  </main>
+  <main id="slots" class="slots"></main>
 
   <footer class="bar">
     <button type="button" id="openTvBtn" class="link" disabled>Open in TradingView ↗</button>
     <span class="spacer"></span>
     <button type="button" id="refreshBtn" class="icon" title="Reload symbols from the workbook">⟳</button>
+    <button type="button" id="editBtn" class="icon" title="Edit this layout" aria-expanded="false">✎</button>
     <button type="button" id="settingsBtn" class="icon" title="Settings" aria-expanded="false">⚙</button>
   </footer>
 
-  <section id="settings" class="settings" hidden>
-    <label>Chart style
-      <select id="setWidget">
-        <option value="auto">Auto (full chart for one symbol, overview for lists)</option>
-        <option value="advanced">Always full chart</option>
-        <option value="overview">Always overview</option>
-      </select>
-    </label>
-    <label>Full-chart interval
-      <select id="setInterval">
-        <option value="5">5 min</option>
-        <option value="15">15 min</option>
-        <option value="60">1 hour</option>
-        <option value="240">4 hours</option>
-        <option value="D">Daily</option>
-        <option value="W">Weekly</option>
-      </select>
-    </label>
+  <section id="editor" class="panel" hidden>
+    <div class="row">
+      <input id="layoutName" type="text" aria-label="Layout name" />
+      <button type="button" id="newLayoutBtn" title="New empty layout">New</button>
+      <button type="button" id="dupLayoutBtn" title="Copy this layout">Copy</button>
+      <button type="button" id="delLayoutBtn" title="Delete this layout">Delete</button>
+    </div>
+    <ol id="slotList" class="slot-list"></ol>
+    <div class="row">
+      <select id="addWidgetSel" aria-label="Widget to add"></select>
+      <button type="button" id="addWidgetBtn">Add</button>
+    </div>
+    <details>
+      <summary>Import embed code from a TradingView widget page</summary>
+      <textarea id="embedInput" rows="4" spellcheck="false"
+        placeholder="Configure a widget at tradingview.com/widget-docs, copy its embed code, paste it here."></textarea>
+      <button type="button" id="embedBtn">Import as new widget</button>
+    </details>
+  </section>
+
+  <section id="settings" class="panel" hidden>
     <label>Theme
       <select id="setTheme">
         <option value="auto">Match Office</option>
@@ -57,8 +57,14 @@
         <option value="dark">Dark</option>
       </select>
     </label>
-    <label>Max symbols in Positions / Watchlist
-      <input id="setMax" type="number" min="1" max="40" step="1" />
+    <label>List source (tickers, overviews, watchlists)
+      <select id="setListSource">
+        <option value="positions">Open positions</option>
+        <option value="watchlist">Watchlist</option>
+      </select>
+    </label>
+    <label>Max symbols in lists
+      <input id="setMax" type="number" min="1" max="60" step="1" />
     </label>
     <label>Position tables (Table or Table[Column])
       <input id="setSources" type="text" spellcheck="false" />
@@ -70,12 +76,31 @@
       <input id="setAutoOpen" type="checkbox" />
       Open this pane automatically with this workbook
     </label>
-    <p class="hint">Symbol overrides: add a table named <code>tableTVSymbolMap</code> with columns
-      <code>Symbol</code> and <code>TV Symbol</code> to any workbook, then press ⟳.</p>
+    <details>
+      <summary>Exchanges for Technical Analysis &amp; News Feed</summary>
+      <p class="hint">These two widgets only accept <code>EXCHANGE:TICKER</code> (e.g. <code>NASDAQ:CSX</code>). Add a column
+        <code>Exchange</code> to <code>tableTVSymbolMap</code>; broker spellings work (Nasdaq GS, NYSE, ARCA, BATS…).
+        A Wisesheets or IBKR lookup can fill it. Futures and indexes use ETF proxies automatically.</p>
+      <button type="button" id="missingExBtn">Find stocks missing an exchange</button>
+      <textarea id="missingExOut" rows="4" spellcheck="false" hidden></textarea>
+    </details>
+    <details>
+      <summary>Move layouts to another computer</summary>
+      <textarea id="layoutsJson" rows="4" spellcheck="false"></textarea>
+      <div class="row">
+        <button type="button" id="exportLayoutsBtn">Show my layouts</button>
+        <button type="button" id="importLayoutsBtn">Replace with pasted</button>
+        <button type="button" id="resetLayoutsBtn">Restore defaults</button>
+      </div>
+    </details>
+    <p class="hint">Index and futures symbols chart as widget-licensed proxies (e.g. /MES → FOREXCOM:SPXUSD) because
+      TradingView doesn't license exchange futures/index data to widgets. "Open in TradingView" uses the real contract.
+      Override any symbol with a table named <code>tableTVSymbolMap</code> (columns <code>Symbol</code>, <code>TV Symbol</code>, optional <code>Exchange</code>).</p>
     <p class="hint" id="versionInfo"></p>
   </section>
 
   <script src="symbols.js"></script>
+  <script src="widgets.js"></script>
   <script src="taskpane.js"></script>
 </body>
 </html>

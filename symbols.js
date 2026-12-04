@@ -22,31 +22,61 @@
 
   var MONTH_CODES = "FGHJKMNQUVXZ";
 
-  // Continuous front-month contracts. Exchange prefixes follow TradingView's naming
-  // (E-mini / Micro equity index futures live under CME_MINI / CBOT_MINI).
+  // VERIFIED 2026-12-04 in a live browser: TradingView does NOT license exchange index or futures
+  // feeds (SP:SPX, TVC:VIX, CME_MINI:*, CBOT:*, NYMEX:*, COMEX:*) to embedded widgets — they show
+  // "This symbol is only available on TradingView". So each root maps to two symbols:
+  //   w    – a widget-licensed proxy that tracks the same market (CFD / spot / ETF), verified to render;
+  //   full – the real contract, used for the "Open in TradingView" link where the data IS available.
   // Anything missing or wrong here is fixed per-symbol in tableTVSymbolMap — no code change needed.
+  //   q    – an exchange-listed ETF in EXCHANGE:TICKER form, for widgets that require qualified
+  //          symbols and reject CFDs (Technical Analysis, News Feed) — each verified to render.
+  function px(w, full, q) { return { w: w, full: full, q: q }; }
   var FUTURES_MAP = {
-    ES: "CME_MINI:ES1!", MES: "CME_MINI:MES1!",
-    NQ: "CME_MINI:NQ1!", MNQ: "CME_MINI:MNQ1!",
-    RTY: "CME_MINI:RTY1!", M2K: "CME_MINI:M2K1!",
-    YM: "CBOT_MINI:YM1!", MYM: "CBOT_MINI:MYM1!",
-    CL: "NYMEX:CL1!", MCL: "NYMEX:MCL1!", NG: "NYMEX:NG1!",
-    GC: "COMEX:GC1!", MGC: "COMEX:MGC1!", SI: "COMEX:SI1!", HG: "COMEX:HG1!",
-    ZB: "CBOT:ZB1!", ZN: "CBOT:ZN1!", ZF: "CBOT:ZF1!", ZT: "CBOT:ZT1!",
-    ZC: "CBOT:ZC1!", ZS: "CBOT:ZS1!", ZW: "CBOT:ZW1!",
-    "6E": "CME:6E1!", "6J": "CME:6J1!", "6B": "CME:6B1!",
-    BTC: "CME:BTC1!", MBT: "CME:MBT1!"
+    ES: px("FOREXCOM:SPXUSD", "CME_MINI:ES1!", "AMEX:SPY"),   MES: px("FOREXCOM:SPXUSD", "CME_MINI:MES1!", "AMEX:SPY"),
+    NQ: px("FOREXCOM:NSXUSD", "CME_MINI:NQ1!", "NASDAQ:QQQ"), MNQ: px("FOREXCOM:NSXUSD", "CME_MINI:MNQ1!", "NASDAQ:QQQ"),
+    RTY: px("FOREXCOM:US2000", "CME_MINI:RTY1!", "AMEX:IWM"), M2K: px("FOREXCOM:US2000", "CME_MINI:M2K1!", "AMEX:IWM"),
+    YM: px("FOREXCOM:DJI", "CBOT_MINI:YM1!", "AMEX:DIA"),     MYM: px("FOREXCOM:DJI", "CBOT_MINI:MYM1!", "AMEX:DIA"),
+    CL: px("FOREXCOM:USOIL", "NYMEX:CL1!", "AMEX:USO"),       MCL: px("FOREXCOM:USOIL", "NYMEX:MCL1!", "AMEX:USO"),
+    NG: px("CAPITALCOM:NATURALGAS", "NYMEX:NG1!", "AMEX:UNG"),
+    GC: px("OANDA:XAUUSD", "COMEX:GC1!", "AMEX:GLD"),         MGC: px("OANDA:XAUUSD", "COMEX:MGC1!", "AMEX:GLD"),
+    SI: px("OANDA:XAGUSD", "COMEX:SI1!", "AMEX:SLV"),         HG: px("CAPITALCOM:COPPER", "COMEX:HG1!", "AMEX:CPER"),
+    ZC: px("CAPITALCOM:CORN", "CBOT:ZC1!", "AMEX:CORN"),      ZS: px("CAPITALCOM:SOYBEAN", "CBOT:ZS1!", "AMEX:SOYB"),
+    ZW: px("CAPITALCOM:WHEAT", "CBOT:ZW1!", "AMEX:WEAT"),
+    ZN: px("NASDAQ:IEF", "CBOT:ZN1!", "NASDAQ:IEF"),          ZB: px("NASDAQ:TLT", "CBOT:ZB1!", "NASDAQ:TLT"),
+    "6E": px("FX:EURUSD", "CME:6E1!", "AMEX:FXE"),            "6B": px("FX:GBPUSD", "CME:6B1!", "AMEX:FXB"),
+    BTC: px("BITSTAMP:BTCUSD", "CME:BTC1!", "NASDAQ:IBIT"),   MBT: px("BITSTAMP:BTCUSD", "CME:MBT1!", "NASDAQ:IBIT")
   };
 
   // Same index roots vwLedger classifies as IDX.
   var INDEX_MAP = {
-    SPX: "SP:SPX",
-    NDX: "NASDAQ:NDX",
-    RUT: "TVC:RUT",
-    VIX: "TVC:VIX",
-    XSP: "CBOE:XSP",
-    MRUT: "TVC:RUT" // Mini-Russell 2000 tracks RUT; charting the parent index
+    SPX: px("FOREXCOM:SPXUSD", "SP:SPX", "AMEX:SPY"),
+    XSP: px("FOREXCOM:SPXUSD", "CBOE:XSP", "AMEX:SPY"),
+    NDX: px("FOREXCOM:NSXUSD", "NASDAQ:NDX", "NASDAQ:QQQ"),
+    RUT: px("FOREXCOM:US2000", "TVC:RUT", "AMEX:IWM"),
+    MRUT: px("FOREXCOM:US2000", "TVC:RUT", "AMEX:IWM"),
+    VIX: px("CAPITALCOM:VIX", "TVC:VIX", "CBOE:VIXY")
   };
+
+  /**
+   * TradingView exchange prefix from the names brokers / data tools use.
+   * TradingView files NYSE Arca and NYSE American listings under AMEX, and Cboe BZX under CBOE (verified).
+   */
+  var EXCHANGE_ALIASES = {
+    NASDAQ: "NASDAQ", NMS: "NASDAQ", NGS: "NASDAQ", NGM: "NASDAQ", NCM: "NASDAQ", NASDAQGS: "NASDAQ",
+    NASDAQGM: "NASDAQ", NASDAQCM: "NASDAQ", ISLAND: "NASDAQ",
+    NYSE: "NYSE", NYQ: "NYSE",
+    ARCA: "AMEX", NYSEARCA: "AMEX", PCX: "AMEX", AMEX: "AMEX", NYSEAMERICAN: "AMEX", NYSEMKT: "AMEX", ASE: "AMEX",
+    BATS: "CBOE", BZX: "CBOE", CBOEBZX: "CBOE", CBOE: "CBOE", BATSBZX: "CBOE",
+    OTC: "OTC", OTCMKTS: "OTC", PINK: "OTC"
+  };
+  function normalizeExchange(name) {
+    var k = clean(name).toUpperCase().replace(/[^A-Z]/g, "");
+    if (!k) return "";
+    if (EXCHANGE_ALIASES[k]) return EXCHANGE_ALIASES[k];
+    if (k.indexOf("NASDAQ") === 0) return "NASDAQ";
+    if (k.indexOf("ARCA") >= 0) return "AMEX";
+    return k;
+  }
 
   var RE_PREFIXED = /^[A-Z0-9_]+:[A-Z0-9.!_\-]+$/;
   var RE_OCC = /^([A-Z][A-Z0-9.]{0,5})(\d{6})([CP])(\d{8})$/;
@@ -79,8 +109,11 @@
     return Object.prototype.hasOwnProperty.call(map, key) ? map[key] : undefined;
   }
 
-  function result(input, display, tv, kind, note) {
-    return { input: input, display: display, tv: tv, kind: kind, note: note || "" };
+  /** tv = symbol used in widgets; full = symbol for the tradingview.com chart link (defaults to tv). */
+  /** q = exchange-qualified symbol for strict widgets, or null when the exchange isn't known. */
+  function result(input, display, tv, kind, note, full, q) {
+    return { input: input, display: display, tv: tv, full: full || tv, kind: kind, note: note || "",
+             q: q === undefined ? (tv.indexOf(":") > 0 ? tv : null) : q };
   }
 
   /**
@@ -88,6 +121,7 @@
    * @param raw      cell value
    * @param opts     { overrides: Map<UPPER ledger symbol, tv symbol>,
    *                   aliases:   Map<UPPER old symbol, new symbol>,
+   *                   exchanges: Map<UPPER ticker, exchange name> (any broker spelling; see normalizeExchange),
    *                   strict:    true = only accept values typed in upper case (used for free cells
    *                              outside a table, so headers like "Symbol" are not mistaken for tickers) }
    * @returns { input, display, tv, kind, note } or null when the value is not a symbol.
@@ -106,7 +140,7 @@
 
     var tid = RE_TRADE_ID.exec(up);
     if (tid) {
-      var fromTrade = resolve(tid[1], { overrides: opts.overrides, aliases: opts.aliases });
+      var fromTrade = resolve(tid[1], { overrides: opts.overrides, aliases: opts.aliases, exchanges: opts.exchanges });
       if (fromTrade) { fromTrade.input = input; fromTrade.note = "from Trade Identifier"; }
       return fromTrade;
     }
@@ -119,7 +153,7 @@
 
     var occ = RE_OCC.exec(up);
     if (occ) {
-      var under = resolve(occ[1], { overrides: opts.overrides, aliases: opts.aliases });
+      var under = resolve(occ[1], { overrides: opts.overrides, aliases: opts.aliases, exchanges: opts.exchanges });
       if (under) { under.input = input; under.kind = "option"; under.note = "underlying of " + up; }
       return under;
     }
@@ -130,20 +164,26 @@
       var display = "/" + rootSym;
       var fov = lookup(opts.overrides, display) || lookup(opts.overrides, rootSym);
       if (fov) return result(input, display, String(fov).trim().toUpperCase(), "override");
-      if (FUTURES_MAP[rootSym]) return result(input, display, FUTURES_MAP[rootSym], "future");
+      var fm = FUTURES_MAP[rootSym];
+      if (fm) return result(input, display, fm.w, "future",
+        "widget proxy " + fm.w + " (futures data isn't licensed for widgets)", fm.full, fm.q);
       return result(input, display, rootSym + "1!", "future",
-        "unmapped future root — add it to tableTVSymbolMap if the chart is wrong");
+        "unmapped future root — widgets can't show exchange futures; add a proxy in tableTVSymbolMap", null, null);
     }
 
     var alias = lookup(opts.aliases, up);
     if (alias) {
-      var aliased = resolve(alias, { overrides: opts.overrides });
+      var aliased = resolve(alias, { overrides: opts.overrides, exchanges: opts.exchanges });
       if (aliased) { aliased.input = input; aliased.note = "alias of " + up; }
       return aliased;
     }
 
-    if (INDEX_MAP[up]) return result(input, up, INDEX_MAP[up], "index");
-    if (RE_TICKER.test(up)) return result(input, up, up, "equity");
+    if (INDEX_MAP[up]) return result(input, up, INDEX_MAP[up].w, "index",
+      "widget proxy " + INDEX_MAP[up].w + " (index data isn't licensed for widgets)", INDEX_MAP[up].full, INDEX_MAP[up].q);
+    if (RE_TICKER.test(up)) {
+      var ex = normalizeExchange(lookup(opts.exchanges, up));
+      return ex ? result(input, up, ex + ":" + up, "equity") : result(input, up, up, "equity", "", up, null);
+    }
     return null;
   }
 
@@ -179,72 +219,19 @@
     return m;
   }
 
-  function overviewConfig(list, theme) {
-    var dark = theme === "dark";
-    return {
-      symbols: list.map(function (r) { return [r.display, r.tv + "|1D"]; }),
-      chartOnly: false,
-      width: "100%",
-      height: "100%",
-      locale: "en",
-      colorTheme: dark ? "dark" : "light",
-      autosize: true,
-      showVolume: false,
-      showMA: false,
-      hideDateRanges: false,
-      hideMarketStatus: false,
-      hideSymbolLogo: false,
-      scalePosition: "right",
-      scaleMode: "Normal",
-      fontFamily: "-apple-system, BlinkMacSystemFont, Trebuchet MS, Roboto, Ubuntu, sans-serif",
-      fontSize: "10",
-      noTimeScale: false,
-      valuesTracking: "1",
-      changeMode: "price-and-percent",
-      chartType: "area",
-      lineWidth: 2,
-      lineType: 0,
-      dateRanges: ["1d|1", "1m|30", "3m|60", "12m|1D", "60m|1W", "all|1M"],
-      isTransparent: false,
-      backgroundColor: dark ? "#1f1f1f" : "#ffffff",
-      upColor: "#22ab94",
-      downColor: "#f7525f",
-      borderUpColor: "#22ab94",
-      borderDownColor: "#f7525f",
-      wickUpColor: "#22ab94",
-      wickDownColor: "#f7525f"
-    };
-  }
-
-  function advancedConfig(item, theme, interval) {
-    return {
-      autosize: true,
-      symbol: item.tv,
-      interval: interval || "D",
-      timezone: "America/New_York",
-      theme: theme === "dark" ? "dark" : "light",
-      style: "1",
-      locale: "en",
-      allow_symbol_change: true,
-      calendar: false,
-      support_host: "https://www.tradingview.com"
-    };
-  }
-
   function tradingViewUrl(item) {
-    return "https://www.tradingview.com/chart/?symbol=" + encodeURIComponent(item.tv);
+    return "https://www.tradingview.com/chart/?symbol=" + encodeURIComponent(item.full || item.tv);
   }
 
   return {
     FUTURES_MAP: FUTURES_MAP,
     INDEX_MAP: INDEX_MAP,
     parseFuturesRoot: parseFuturesRoot,
+    normalizeExchange: normalizeExchange,
     resolve: resolve,
     resolveMany: resolveMany,
     parseWatchlist: parseWatchlist,
     mapFromTable: mapFromTable,
-    overviewConfig: overviewConfig,
-    advancedConfig: advancedConfig,
     tradingViewUrl: tradingViewUrl
   };
 });

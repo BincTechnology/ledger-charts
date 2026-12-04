@@ -1,33 +1,218 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Ledger Charts — help</title><style>
+<title>Ledger Charts 2 — help</title><style>
 body{font:15px/1.55 "Segoe UI",-apple-system,Roboto,sans-serif;max-width:860px;margin:32px auto;padding:0 20px;color:#242424}
 table{border-collapse:collapse;margin:12px 0}td,th{border:1px solid #ddd;padding:6px 10px;text-align:left;vertical-align:top}
 th{background:#f5f5f5}code{background:#f3f3f3;padding:1px 4px;border-radius:3px;font-size:13px}h1,h2,h3{line-height:1.25}
-</style></head><body><h1>Ledger Charts — Excel add-in</h1>
-<p>A task pane for the FT / KPI / Ticker workbooks that shows TradingView charts driven by the workbook:</p>
+</style></head><body><h1>Ledger Charts 2 — Excel add-in</h1>
+<p>An Excel task pane that hosts <strong>every TradingView widget</strong>: charts, watchlists, tickers, heatmaps, screener, symbol details, news, the economic calendar and the economic map. The FT / KPI workbooks drive it.</p>
+<h2>How it works</h2>
 <table>
 <thead>
 <tr>
-<th>Mode</th>
-<th>What it charts</th>
+<th>Concept</th>
+<th>What it does</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><strong>Selection</strong></td>
-<td>The symbol in the row you select. Inside a table it reads that row's <code>Symbol</code> column, falling back to <code>Trade Identifier</code> or <code>OCC Contract</code> (so <code>Open Option Risk</code> rows work too). Outside a table it charts an upper-case ticker typed in the cell. 📌 pins the chart.</td>
+<td><strong>Layout</strong></td>
+<td>A named stack of widgets. Pick one from the drop-down and edit it with ✎. Built-in layouts are <strong>Chart</strong>, <strong>Trade desk</strong>, <strong>Research</strong>, <strong>Positions</strong> and <strong>Markets</strong>.</td>
 </tr>
 <tr>
-<td><strong>Positions</strong></td>
-<td>Every distinct symbol in <code>vwOpenTradeChains</code> and <code>tblHoldings</code> (configurable in ⚙), as a tabbed overview.</td>
+<td><strong>Focus symbol</strong></td>
+<td>The one symbol that single-symbol widgets show. It is set three ways: by the row you select in Excel (unless 📌 pinned), by <strong>clicking any symbol inside a widget</strong> (e.g. a ticker-tape item re-points the chart), or by typing in the symbol box.</td>
 </tr>
 <tr>
-<td><strong>Watchlist</strong></td>
-<td>A free-text list kept in ⚙ settings.</td>
+<td><strong>List</strong></td>
+<td>What the ticker, overview and watchlist widgets show: your <strong>open positions</strong> (<code>vwOpenTradeChains</code> and <code>tblHoldings</code>, shown as separate sections) or your <strong>watchlist</strong>. Choose under ⚙.</td>
 </tr>
 </tbody>
 </table>
-<p>The pane only <strong>reads</strong> the workbook. The one exception is the optional "open this pane automatically" checkbox, which stores Office's own auto-open flag in that workbook.</p>
+<p>The pane only <strong>reads</strong> the workbook. The one write is the optional "open with this workbook" flag.</p>
+<h2>Widgets (22, all verified rendering on 2026-12-04)</h2>
+<table>
+<thead>
+<tr>
+<th>Category</th>
+<th>Widgets</th>
+<th>Fed by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Charts</td>
+<td>Advanced Chart, Mini Chart, Seasonal Chart</td>
+<td>focus</td>
+</tr>
+<tr>
+<td>Charts</td>
+<td>Symbol Overview (iframe)</td>
+<td>list</td>
+</tr>
+<tr>
+<td>Watchlists</td>
+<td>Market Summary, Market Overview, Market Data</td>
+<td>list, one section per source table</td>
+</tr>
+<tr>
+<td>Watchlists</td>
+<td>World Market Summary</td>
+<td>market-wide</td>
+</tr>
+<tr>
+<td>Tickers</td>
+<td>Ticker Tape, Tickers</td>
+<td>list</td>
+</tr>
+<tr>
+<td>Tickers</td>
+<td>Single Ticker, Ticker Tag</td>
+<td>focus</td>
+</tr>
+<tr>
+<td>Heatmaps</td>
+<td>Heatmap (S&amp;P 500 / crypto / ETF presets), Forex Table</td>
+<td>market-wide</td>
+</tr>
+<tr>
+<td>Screeners</td>
+<td>Screener</td>
+<td>market-wide</td>
+</tr>
+<tr>
+<td>Symbol details</td>
+<td>Technical Analysis, Company Profile</td>
+<td>focus</td>
+</tr>
+<tr>
+<td>Symbol details</td>
+<td>Symbol Info (iframe), Fundamental Data (iframe)</td>
+<td>focus</td>
+</tr>
+<tr>
+<td>News</td>
+<td>News Feed</td>
+<td>focus, or untick <em>Linked</em> for a market feed</td>
+</tr>
+<tr>
+<td>Calendars / economics</td>
+<td>Economic Calendar, Economic Map</td>
+<td>market-wide</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Per-widget settings.</strong> In ✎, ⚙ on a widget lists every setting TradingView's element accepts, with suggested values. Leave a setting blank to use TradingView's default. Untick <strong>Linked</strong> to fix a widget to its own symbol or symbols.</p>
+<p><strong>Import embed code.</strong> Design a widget in TradingView's constructor (widget-docs) and paste the embed code into ✎ › <em>Import embed code</em>. Every setting carries over exactly.</p>
+<p><strong>Moving layouts between machines.</strong> Use ⚙ › <em>Move layouts to another computer</em> to copy them to or from JSON.</p>
+<h2>Symbols — what TradingView allows in widgets (verified live)</h2>
+<ul>
+<li><strong>Exchange index and futures data is not licensed to widgets.</strong> <code>SP:SPX</code>, <code>TVC:VIX</code>, <code>CME_MINI:MES1!</code> and the like show <em>"This symbol is only available on TradingView"</em>, including in the full Advanced Chart. Futures roots and index roots therefore map to two proxies:</li>
+<li><strong>Charts and lists</strong> use a CFD that tracks the same price level, e.g. /MES and SPX → <code>FOREXCOM:SPXUSD</code>.</li>
+<li><strong>Technical Analysis and News Feed</strong> reject CFDs, so they use an exchange-listed ETF, e.g. <code>AMEX:SPY</code>.</li>
+</ul>
+<p><strong>Open in TradingView ↗</strong> always opens the real contract (<code>CME_MINI:MES1!</code>), where the data is available.</p>
+<table>
+<thead>
+<tr>
+<th>Root</th>
+<th>Chart proxy</th>
+<th>TA / News proxy</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ES, MES, SPX, XSP</td>
+<td>FOREXCOM:SPXUSD</td>
+<td>AMEX:SPY</td>
+</tr>
+<tr>
+<td>NQ, MNQ, NDX</td>
+<td>FOREXCOM:NSXUSD</td>
+<td>NASDAQ:QQQ</td>
+</tr>
+<tr>
+<td>RTY, M2K, RUT, MRUT</td>
+<td>FOREXCOM:US2000</td>
+<td>AMEX:IWM</td>
+</tr>
+<tr>
+<td>YM, MYM</td>
+<td>FOREXCOM:DJI</td>
+<td>AMEX:DIA</td>
+</tr>
+<tr>
+<td>CL, MCL / NG</td>
+<td>FOREXCOM:USOIL / CAPITALCOM:NATURALGAS</td>
+<td>AMEX:USO / AMEX:UNG</td>
+</tr>
+<tr>
+<td>GC, MGC / SI / HG</td>
+<td>OANDA:XAUUSD / OANDA:XAGUSD / CAPITALCOM:COPPER</td>
+<td>AMEX:GLD / AMEX:SLV / AMEX:CPER</td>
+</tr>
+<tr>
+<td>ZC / ZS / ZW</td>
+<td>CAPITALCOM:CORN / SOYBEAN / WHEAT</td>
+<td>AMEX:CORN / SOYB / WEAT</td>
+</tr>
+<tr>
+<td>ZN / ZB</td>
+<td>NASDAQ:IEF / NASDAQ:TLT</td>
+<td>same</td>
+</tr>
+<tr>
+<td>6E / 6B</td>
+<td>FX:EURUSD / FX:GBPUSD</td>
+<td>AMEX:FXE / AMEX:FXB</td>
+</tr>
+<tr>
+<td>BTC, MBT</td>
+<td>BITSTAMP:BTCUSD</td>
+<td>NASDAQ:IBIT</td>
+</tr>
+<tr>
+<td>VIX</td>
+<td>CAPITALCOM:VIX</td>
+<td>CBOE:VIXY</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Technical Analysis and News Feed need <code>EXCHANGE:TICKER</code>.</strong> <code>CSX</code> fails but <code>NASDAQ:CSX</code> works. Every other widget accepts bare tickers. Your ledger stores bare tickers, so add an <strong><code>Exchange</code></strong> column to <code>tableTVSymbolMap</code>.</li>
+<li>Broker and data-tool spellings work: Nasdaq GS, NMS, NYSE, ARCA, NYSE Arca, BATS and so on. TradingView files NYSE Arca and NYSE American under <code>AMEX</code>, and Cboe BZX under <code>CBOE</code>; the pane converts automatically.</li>
+<li>A Wisesheets or IBKR lookup can fill the column.</li>
+<li>⚙ › <em>Find stocks missing an exchange</em> produces paste-ready rows.</li>
+<li>Don't guess exchanges: <code>NYSE:WMT</code> is invalid now that Walmart lists on Nasdaq.</li>
+<li><strong>Other ledger values</strong> still resolve as before: Trade Identifier → underlying, OCC contract → underlying, <code>tableSymbolAliases</code> old → new.</li>
+</ul>
+<h3><code>tableTVSymbolMap</code> (optional, any workbook)</h3>
+<table>
+<thead>
+<tr>
+<th>Symbol</th>
+<th>TV Symbol</th>
+<th>Exchange</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CSX</td>
+<td></td>
+<td>Nasdaq GS</td>
+</tr>
+<tr>
+<td>SPY</td>
+<td></td>
+<td>ARCA</td>
+</tr>
+<tr>
+<td>/MES</td>
+<td>AMEX:SPY</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>The <strong>TV Symbol</strong> column overrides everything for that row. <strong>Exchange</strong> only qualifies a stock ticker. Press ⟳ after editing.</p>
 <h2>Files</h2>
 <table>
 <thead>
@@ -39,94 +224,38 @@ th{background:#f5f5f5}code{background:#f3f3f3;padding:1px 4px;border-radius:3px;
 <tbody>
 <tr>
 <td><code>manifest.xml</code></td>
-<td>Tells Excel where the add-in lives and adds the <strong>Home › Charts › Ledger Charts</strong> button.</td>
+<td>Points Excel at the hosted pane and adds <strong>Home › Charts › Ledger Charts</strong>.</td>
 </tr>
 <tr>
 <td><code>taskpane.html / .css / .js</code></td>
 <td>The pane.</td>
 </tr>
 <tr>
+<td><code>widgets.js</code></td>
+<td>The widget catalog: tags, attributes and defaults taken from TradingView's own modules, plus how each widget is fed, layouts and the embed-code parser.</td>
+</tr>
+<tr>
 <td><code>symbols.js</code></td>
-<td>Turns ledger values into TradingView symbols (pure logic, unit-tested).</td>
+<td>Turns ledger values into TradingView symbols: proxies, exchanges, overrides.</td>
 </tr>
 <tr>
-<td><code>assets/</code></td>
-<td>Ribbon icons.</td>
-</tr>
-<tr>
-<td><code>README.html</code></td>
-<td>Support page that the manifest links to.</td>
+<td><code>assets/</code>, <code>README.html</code></td>
+<td>Icons and the support page.</td>
 </tr>
 <tr>
 <td><code>test/</code></td>
-<td><code>node --test test/symbols.test.js</code> and <code>python3 test/run_harness.py</code>. Not needed at runtime.</td>
+<td><code>node --test test/symbols.test.js test/widgets.test.js</code> and <code>python3 test/run_harness.py</code>. Not needed at runtime.</td>
 </tr>
 </tbody>
 </table>
-<h2>How ledger values become chart symbols</h2>
-<table>
-<thead>
-<tr>
-<th>Ledger value</th>
-<th>Charted as</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>AAPL</code>, <code>BRK.B</code></td>
-<td><code>AAPL</code>, <code>BRK.B</code> (TradingView picks the primary listing)</td>
-</tr>
-<tr>
-<td><code>NASDAQ:AAPL</code></td>
-<td>passed through unchanged</td>
-</tr>
-<tr>
-<td><code>/MESZ5</code>, <code>/MES</code></td>
-<td><code>CME_MINI:MES1!</code>. The month/year code is stripped the same way <code>vwLedger</code> does it, and the continuous front month is charted.</td>
-</tr>
-<tr>
-<td><code>SPX</code>, <code>NDX</code>, <code>RUT</code>, <code>VIX</code>, <code>XSP</code>, <code>MRUT</code></td>
-<td><code>SP:SPX</code>, <code>NASDAQ:NDX</code>, <code>TVC:RUT</code>, <code>TVC:VIX</code>, <code>CBOE:XSP</code>, <code>TVC:RUT</code></td>
-</tr>
-<tr>
-<td><code>AAPL260918C00200000</code></td>
-<td><code>AAPL</code> (the underlying)</td>
-</tr>
-<tr>
-<td><code>CSX ICS 2026.08.12</code></td>
-<td><code>CSX</code> (the first token of the Trade Identifier)</td>
-</tr>
-<tr>
-<td>Old symbol listed in <code>tableSymbolAliases</code></td>
-<td>its New Symbol</td>
-</tr>
-</tbody>
-</table>
-<p><strong>Overrides.</strong> Add an Excel table named <code>tableTVSymbolMap</code> with columns <code>Symbol</code> and <code>TV Symbol</code> to any workbook, then press ⟳ in the pane. Overrides win over everything else, including futures roots (key the row as <code>/MES</code>). Use them in these cases:
-- a futures root that isn't built in (the status line warns "unmapped future root");
-- a symbol whose exchange feed isn't licensed for embedded widgets. In that case the widget says the symbol is only available on TradingView; map it to an alternate feed or an ETF proxy.</p>
-<h2>Deploy (one-time)</h2>
-<h3>1. Host the files on HTTPS (GitHub Pages)</h3>
+<h2>Deploy / update</h2>
+<p>The site is hosted at <code>https://binctechnology.github.io/ledger-charts</code>; the manifest already points there.</p>
 <ol>
-<li>Create a GitHub repo named <code>ledger-charts</code>. It must be public unless your GitHub plan includes Pages for private repos. The repo holds code only, never workbook data.</li>
-<li>Upload everything in this folder <strong>except</strong> <code>test/</code>.</li>
-<li>Go to Settings › Pages › Deploy from branch › <code>main</code> / root. The site will be at <code>https://&lt;github-user&gt;.github.io/ledger-charts/</code>.</li>
-<li>Check that <code>https://&lt;github-user&gt;.github.io/ledger-charts/taskpane.html</code> loads in a browser. You should see a watchlist overview.</li>
+<li>In the GitHub repo <code>ledger-charts</code>, upload every file in this folder except <code>test/</code>, overwriting the old ones. Then <strong>Commit changes</strong>.</li>
+<li>Wait about 1–10 minutes for GitHub Pages to update. Then check that <code>https://binctechnology.github.io/ledger-charts/taskpane.html</code> shows the pane with a chart.</li>
+<li><strong>First install:</strong> load <code>manifest.xml</code> through the Microsoft 365 admin center (Settings › Integrated apps › Upload custom apps). Alternatively, use a shared-folder catalog: File › Options › Trust Center › Trusted Add-in Catalogs, then Home › Add-ins › More Add-ins › SHARED FOLDER.
+   <strong>Updating from v1:</strong> the manifest version changed to 2.0.0.0, so re-upload it in the admin center (or replace the file in the shared folder). If Excel keeps showing the old pane, close Excel and clear <code>%LOCALAPPDATA%\Microsoft\Office\16.0\Wef\</code>.</li>
 </ol>
-<h3>2. Point the manifest at it</h3>
-<p>Already done: <code>manifest.xml</code> points at <code>https://binctechnology.github.io/ledger-charts</code>. If you ever move hosts, Find &amp; Replace that base URL and bump <code>&lt;Version&gt;</code>; never change the <code>&lt;Id&gt;</code>.</p>
-<h3>3. Install the manifest in Excel (choose one)</h3>
-<p><strong>A. Microsoft 365 admin center.</strong> Best when you use several machines. It installs on every machine you sign in to.
-admin.microsoft.com › Settings › Integrated apps › Upload custom apps › <em>Office Add-in</em> › upload <code>manifest.xml</code> › assign it to yourself. This needs a Global admin (or Exchange admin) role on the tenant. It can take up to 24 hours to appear; after that it shows under <strong>Home › Charts</strong>.</p>
-<p><strong>B. Shared-folder catalog.</strong> Takes about 5 minutes and covers one machine.
-1. Create <code>C:\AddinCatalog</code>. Open Properties › Sharing › Share and note the network path, e.g. <code>\\DESKTOP-7C19KL0\AddinCatalog</code>.
-2. In Excel, go to File › Options › Trust Center › Trust Center Settings › Trusted Add-in Catalogs. Enter the network path as the Catalog Url › Add catalog › tick <strong>Show in Menu</strong> › OK. Restart Excel.
-3. Copy <code>manifest.xml</code> into the folder.
-4. Go to Home › Add-ins › More Add-ins › <strong>SHARED FOLDER</strong> › Ledger Charts › Add.</p>
-<h2>Updating</h2>
-<ul>
-<li><strong>HTML/JS/CSS changes.</strong> Push them to GitHub. They apply the next time the pane opens, after GitHub Pages' cache expires (about 10 minutes). If Excel keeps an old copy, close Excel and clear <code>%LOCALAPPDATA%\Microsoft\Office\16.0\Wef\</code>.</li>
-<li><strong>Manifest changes.</strong> Bump <code>&lt;Version&gt;</code> and re-upload the manifest (A) or replace the file (B).</li>
-</ul>
+<p>Your v1 settings (watchlist, tables, theme) carry over automatically.</p>
 <h2>Requirements</h2>
-<p>Excel for Microsoft 365 with ExcelApi 1.9 or later (table-aware selection). Your build, 2604, qualifies.</p></body></html>
+<p>Excel for Microsoft 365 with ExcelApi 1.9+; build 2604 qualifies. Stock data in widgets is delayed (TradingView's exchange licensing); forex and crypto are real-time.</p></body></html>

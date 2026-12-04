@@ -10,11 +10,11 @@
            xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
            xsi:type="TaskPaneApp">
   <Id>79c5497b-5569-453c-9c2d-c925eeffad84</Id>
-  <Version>1.0.0.0</Version>
+  <Version>2.0.0.0</Version>
   <ProviderName>Binc Capital</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="Ledger Charts" />
-  <Description DefaultValue="TradingView charts in a side pane, driven by the selected ledger row, open positions, or a watchlist." />
+  <Description DefaultValue="Any TradingView widget in a side pane — charts, watchlists, tickers, heatmaps, screener, symbol details, news — driven by the selected ledger row, open positions, or a watchlist." />
   <IconUrl DefaultValue="https://binctechnology.github.io/ledger-charts/assets/icon-32.png" />
   <HighResolutionIconUrl DefaultValue="https://binctechnology.github.io/ledger-charts/assets/icon-64.png" />
   <SupportUrl DefaultValue="https://binctechnology.github.io/ledger-charts/README.html" />
