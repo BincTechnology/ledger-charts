@@ -1,0 +1,132 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ledger Charts — help</title><style>
+body{font:15px/1.55 "Segoe UI",-apple-system,Roboto,sans-serif;max-width:860px;margin:32px auto;padding:0 20px;color:#242424}
+table{border-collapse:collapse;margin:12px 0}td,th{border:1px solid #ddd;padding:6px 10px;text-align:left;vertical-align:top}
+th{background:#f5f5f5}code{background:#f3f3f3;padding:1px 4px;border-radius:3px;font-size:13px}h1,h2,h3{line-height:1.25}
+</style></head><body><h1>Ledger Charts — Excel add-in</h1>
+<p>A task pane for the FT / KPI / Ticker workbooks that shows TradingView charts driven by the workbook:</p>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>What it charts</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Selection</strong></td>
+<td>The symbol in the row you select. Inside a table it reads that row's <code>Symbol</code> column, falling back to <code>Trade Identifier</code> or <code>OCC Contract</code> (so <code>Open Option Risk</code> rows work too). Outside a table it charts an upper-case ticker typed in the cell. 📌 pins the chart.</td>
+</tr>
+<tr>
+<td><strong>Positions</strong></td>
+<td>Every distinct symbol in <code>vwOpenTradeChains</code> and <code>tblHoldings</code> (configurable in ⚙), as a tabbed overview.</td>
+</tr>
+<tr>
+<td><strong>Watchlist</strong></td>
+<td>A free-text list kept in ⚙ settings.</td>
+</tr>
+</tbody>
+</table>
+<p>The pane only <strong>reads</strong> the workbook. The one exception is the optional "open this pane automatically" checkbox, which stores Office's own auto-open flag in that workbook.</p>
+<h2>Files</h2>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>manifest.xml</code></td>
+<td>Tells Excel where the add-in lives and adds the <strong>Home › Charts › Ledger Charts</strong> button.</td>
+</tr>
+<tr>
+<td><code>taskpane.html / .css / .js</code></td>
+<td>The pane.</td>
+</tr>
+<tr>
+<td><code>symbols.js</code></td>
+<td>Turns ledger values into TradingView symbols (pure logic, unit-tested).</td>
+</tr>
+<tr>
+<td><code>assets/</code></td>
+<td>Ribbon icons.</td>
+</tr>
+<tr>
+<td><code>README.html</code></td>
+<td>Support page that the manifest links to.</td>
+</tr>
+<tr>
+<td><code>test/</code></td>
+<td><code>node --test test/symbols.test.js</code> and <code>python3 test/run_harness.py</code>. Not needed at runtime.</td>
+</tr>
+</tbody>
+</table>
+<h2>How ledger values become chart symbols</h2>
+<table>
+<thead>
+<tr>
+<th>Ledger value</th>
+<th>Charted as</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>AAPL</code>, <code>BRK.B</code></td>
+<td><code>AAPL</code>, <code>BRK.B</code> (TradingView picks the primary listing)</td>
+</tr>
+<tr>
+<td><code>NASDAQ:AAPL</code></td>
+<td>passed through unchanged</td>
+</tr>
+<tr>
+<td><code>/MESZ5</code>, <code>/MES</code></td>
+<td><code>CME_MINI:MES1!</code>. The month/year code is stripped the same way <code>vwLedger</code> does it, and the continuous front month is charted.</td>
+</tr>
+<tr>
+<td><code>SPX</code>, <code>NDX</code>, <code>RUT</code>, <code>VIX</code>, <code>XSP</code>, <code>MRUT</code></td>
+<td><code>SP:SPX</code>, <code>NASDAQ:NDX</code>, <code>TVC:RUT</code>, <code>TVC:VIX</code>, <code>CBOE:XSP</code>, <code>TVC:RUT</code></td>
+</tr>
+<tr>
+<td><code>AAPL260918C00200000</code></td>
+<td><code>AAPL</code> (the underlying)</td>
+</tr>
+<tr>
+<td><code>CSX ICS 2026.08.12</code></td>
+<td><code>CSX</code> (the first token of the Trade Identifier)</td>
+</tr>
+<tr>
+<td>Old symbol listed in <code>tableSymbolAliases</code></td>
+<td>its New Symbol</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Overrides.</strong> Add an Excel table named <code>tableTVSymbolMap</code> with columns <code>Symbol</code> and <code>TV Symbol</code> to any workbook, then press ⟳ in the pane. Overrides win over everything else, including futures roots (key the row as <code>/MES</code>). Use them in these cases:
+- a futures root that isn't built in (the status line warns "unmapped future root");
+- a symbol whose exchange feed isn't licensed for embedded widgets. In that case the widget says the symbol is only available on TradingView; map it to an alternate feed or an ETF proxy.</p>
+<h2>Deploy (one-time)</h2>
+<h3>1. Host the files on HTTPS (GitHub Pages)</h3>
+<ol>
+<li>Create a GitHub repo named <code>ledger-charts</code>. It must be public unless your GitHub plan includes Pages for private repos. The repo holds code only, never workbook data.</li>
+<li>Upload everything in this folder <strong>except</strong> <code>test/</code>.</li>
+<li>Go to Settings › Pages › Deploy from branch › <code>main</code> / root. The site will be at <code>https://&lt;github-user&gt;.github.io/ledger-charts/</code>.</li>
+<li>Check that <code>https://&lt;github-user&gt;.github.io/ledger-charts/taskpane.html</code> loads in a browser. You should see a watchlist overview.</li>
+</ol>
+<h3>2. Point the manifest at it</h3>
+<p>Already done: <code>manifest.xml</code> points at <code>https://binctechnology.github.io/ledger-charts</code>. If you ever move hosts, Find &amp; Replace that base URL and bump <code>&lt;Version&gt;</code>; never change the <code>&lt;Id&gt;</code>.</p>
+<h3>3. Install the manifest in Excel (choose one)</h3>
+<p><strong>A. Microsoft 365 admin center.</strong> Best when you use several machines. It installs on every machine you sign in to.
+admin.microsoft.com › Settings › Integrated apps › Upload custom apps › <em>Office Add-in</em> › upload <code>manifest.xml</code> › assign it to yourself. This needs a Global admin (or Exchange admin) role on the tenant. It can take up to 24 hours to appear; after that it shows under <strong>Home › Charts</strong>.</p>
+<p><strong>B. Shared-folder catalog.</strong> Takes about 5 minutes and covers one machine.
+1. Create <code>C:\AddinCatalog</code>. Open Properties › Sharing › Share and note the network path, e.g. <code>\\DESKTOP-7C19KL0\AddinCatalog</code>.
+2. In Excel, go to File › Options › Trust Center › Trust Center Settings › Trusted Add-in Catalogs. Enter the network path as the Catalog Url › Add catalog › tick <strong>Show in Menu</strong> › OK. Restart Excel.
+3. Copy <code>manifest.xml</code> into the folder.
+4. Go to Home › Add-ins › More Add-ins › <strong>SHARED FOLDER</strong> › Ledger Charts › Add.</p>
+<h2>Updating</h2>
+<ul>
+<li><strong>HTML/JS/CSS changes.</strong> Push them to GitHub. They apply the next time the pane opens, after GitHub Pages' cache expires (about 10 minutes). If Excel keeps an old copy, close Excel and clear <code>%LOCALAPPDATA%\Microsoft\Office\16.0\Wef\</code>.</li>
+<li><strong>Manifest changes.</strong> Bump <code>&lt;Version&gt;</code> and re-upload the manifest (A) or replace the file (B).</li>
+</ul>
+<h2>Requirements</h2>
+<p>Excel for Microsoft 365 with ExcelApi 1.9 or later (table-aware selection). Your build, 2604, qualifies.</p></body></html>

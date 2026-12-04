@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Ledger Charts — Excel task pane add-in manifest (add-in only XML manifest).
+  Hosted on GitHub Pages: https://binctechnology.github.io/ledger-charts
+  Keep the Id below unchanged across versions; bump <Version> whenever you change this file.
+-->
+<OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
+           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+           xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0"
+           xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
+           xsi:type="TaskPaneApp">
+  <Id>79c5497b-5569-453c-9c2d-c925eeffad84</Id>
+  <Version>1.0.0.0</Version>
+  <ProviderName>Binc Capital</ProviderName>
+  <DefaultLocale>en-US</DefaultLocale>
+  <DisplayName DefaultValue="Ledger Charts" />
+  <Description DefaultValue="TradingView charts in a side pane, driven by the selected ledger row, open positions, or a watchlist." />
+  <IconUrl DefaultValue="https://binctechnology.github.io/ledger-charts/assets/icon-32.png" />
+  <HighResolutionIconUrl DefaultValue="https://binctechnology.github.io/ledger-charts/assets/icon-64.png" />
+  <SupportUrl DefaultValue="https://binctechnology.github.io/ledger-charts/README.html" />
+  <Hosts>
+    <Host Name="Workbook" />
+  </Hosts>
+  <Requirements>
+    <Sets DefaultMinVersion="1.1">
+      <Set Name="ExcelApi" MinVersion="1.9" />
+    </Sets>
+  </Requirements>
+  <DefaultSettings>
+    <SourceLocation DefaultValue="https://binctechnology.github.io/ledger-charts/taskpane.html" />
+  </DefaultSettings>
+  <!-- ReadWriteDocument only so the optional "open with this workbook" checkbox can store Office's
+       auto-open flag; the pane never writes cell data. -->
+  <Permissions>ReadWriteDocument</Permissions>
+
+  <VersionOverrides xmlns="http://schemas.microsoft.com/office/taskpaneappversionoverrides" xsi:type="VersionOverridesV1_0">
+    <Hosts>
+      <Host xsi:type="Workbook">
+        <DesktopFormFactor>
+          <GetStarted>
+            <Title resid="GetStarted.Title" />
+            <Description resid="GetStarted.Description" />
+            <LearnMoreUrl resid="Url.Help" />
+          </GetStarted>
+          <ExtensionPoint xsi:type="PrimaryCommandSurface">
+            <OfficeTab id="TabHome">
+              <Group id="LedgerCharts.Group">
+                <Label resid="Group.Label" />
+                <Icon>
+                  <bt:Image size="16" resid="Icon.16" />
+                  <bt:Image size="32" resid="Icon.32" />
+                  <bt:Image size="80" resid="Icon.80" />
+                </Icon>
+                <Control xsi:type="Button" id="LedgerCharts.ShowPane">
+                  <Label resid="Button.Label" />
+                  <Supertip>
+                    <Title resid="Button.Label" />
+                    <Description resid="Button.Tooltip" />
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="Icon.16" />
+                    <bt:Image size="32" resid="Icon.32" />
+                    <bt:Image size="80" resid="Icon.80" />
+                  </Icon>
+                  <Action xsi:type="ShowTaskpane">
+                    <!-- This exact TaskpaneId is what lets a workbook auto-open the pane. -->
+                    <TaskpaneId>Office.AutoShowTaskpaneWithDocument</TaskpaneId>
+                    <SourceLocation resid="Url.Taskpane" />
+                  </Action>
+                </Control>
+              </Group>
+            </OfficeTab>
+          </ExtensionPoint>
+        </DesktopFormFactor>
+      </Host>
+    </Hosts>
+    <Resources>
+      <bt:Images>
+        <bt:Image id="Icon.16" DefaultValue="https://binctechnology.github.io/ledger-charts/assets/icon-16.png" />
+        <bt:Image id="Icon.32" DefaultValue="https://binctechnology.github.io/ledger-charts/assets/icon-32.png" />
+        <bt:Image id="Icon.80" DefaultValue="https://binctechnology.github.io/ledger-charts/assets/icon-80.png" />
+      </bt:Images>
+      <bt:Urls>
+        <bt:Url id="Url.Taskpane" DefaultValue="https://binctechnology.github.io/ledger-charts/taskpane.html" />
+        <bt:Url id="Url.Help" DefaultValue="https://binctechnology.github.io/ledger-charts/README.html" />
+      </bt:Urls>
+      <bt:ShortStrings>
+        <bt:String id="GetStarted.Title" DefaultValue="Ledger Charts is ready" />
+        <bt:String id="Group.Label" DefaultValue="Charts" />
+        <bt:String id="Button.Label" DefaultValue="Ledger Charts" />
+      </bt:ShortStrings>
+      <bt:LongStrings>
+        <bt:String id="GetStarted.Description" DefaultValue="Open Home &gt; Ledger Charts, then select a row in Open Trade Chains or Holdings." />
+        <bt:String id="Button.Tooltip" DefaultValue="Show TradingView charts for the selected row, your open positions, or a watchlist." />
+      </bt:LongStrings>
+    </Resources>
+  </VersionOverrides>
+</OfficeApp>

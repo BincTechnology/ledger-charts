@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="X-UA-Compatible" content="IE=Edge" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Ledger Charts</title>
+  <!-- Office.js must come from Microsoft's CDN (not bundled) so it stays current with Excel. -->
+  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+  <link rel="stylesheet" href="taskpane.css" />
+</head>
+<body>
+  <header class="bar">
+    <div class="modes" role="tablist" aria-label="Chart source">
+      <button type="button" role="tab" data-mode="selection" title="Chart the symbol in the selected row">Selection</button>
+      <button type="button" role="tab" data-mode="positions" title="Every symbol in your open trades and holdings">Positions</button>
+      <button type="button" role="tab" data-mode="watchlist" title="Your own list of symbols">Watchlist</button>
+    </div>
+    <button type="button" id="pinBtn" class="icon" title="Pin: stop following the selection" aria-pressed="false">📌</button>
+  </header>
+
+  <div id="status" class="status" aria-live="polite">Starting…</div>
+
+  <main id="chartHost" class="chart-host">
+    <div class="empty">Select a cell in a ledger table to chart its symbol.</div>
+  </main>
+
+  <footer class="bar">
+    <button type="button" id="openTvBtn" class="link" disabled>Open in TradingView ↗</button>
+    <span class="spacer"></span>
+    <button type="button" id="refreshBtn" class="icon" title="Reload symbols from the workbook">⟳</button>
+    <button type="button" id="settingsBtn" class="icon" title="Settings" aria-expanded="false">⚙</button>
+  </footer>
+
+  <section id="settings" class="settings" hidden>
+    <label>Chart style
+      <select id="setWidget">
+        <option value="auto">Auto (full chart for one symbol, overview for lists)</option>
+        <option value="advanced">Always full chart</option>
+        <option value="overview">Always overview</option>
+      </select>
+    </label>
+    <label>Full-chart interval
+      <select id="setInterval">
+        <option value="5">5 min</option>
+        <option value="15">15 min</option>
+        <option value="60">1 hour</option>
+        <option value="240">4 hours</option>
+        <option value="D">Daily</option>
+        <option value="W">Weekly</option>
+      </select>
+    </label>
+    <label>Theme
+      <select id="setTheme">
+        <option value="auto">Match Office</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+    </label>
+    <label>Max symbols in Positions / Watchlist
+      <input id="setMax" type="number" min="1" max="40" step="1" />
+    </label>
+    <label>Position tables (Table or Table[Column])
+      <input id="setSources" type="text" spellcheck="false" />
+    </label>
+    <label>Watchlist
+      <textarea id="setWatchlist" rows="3" spellcheck="false"></textarea>
+    </label>
+    <label class="check">
+      <input id="setAutoOpen" type="checkbox" />
+      Open this pane automatically with this workbook
+    </label>
+    <p class="hint">Symbol overrides: add a table named <code>tableTVSymbolMap</code> with columns
+      <code>Symbol</code> and <code>TV Symbol</code> to any workbook, then press ⟳.</p>
+    <p class="hint" id="versionInfo"></p>
+  </section>
+
+  <script src="symbols.js"></script>
+  <script src="taskpane.js"></script>
+</body>
+</html>

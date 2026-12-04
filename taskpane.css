@@ -1,0 +1,114 @@
+:root {
+  --bg: #ffffff;
+  --fg: #242424;
+  --muted: #616161;
+  --line: #e0e0e0;
+  --accent: #0f6cbd;
+  --chip: #f0f0f0;
+  --warn: #9d5d00;
+}
+body.dark {
+  --bg: #1f1f1f;
+  --fg: #f0f0f0;
+  --muted: #adadad;
+  --line: #3a3a3a;
+  --accent: #479ef5;
+  --chip: #2c2c2c;
+  --warn: #f2c661;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--fg);
+  font: 13px/1.4 "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+}
+footer.bar { border-bottom: 0; border-top: 1px solid var(--line); }
+.spacer { flex: 1; }
+
+.modes { display: flex; flex: 1; background: var(--chip); border-radius: 6px; padding: 2px; }
+.modes button {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 4px 6px;
+  border-radius: 4px;
+  font: inherit;
+  cursor: pointer;
+}
+.modes button[aria-selected="true"] { background: var(--bg); color: var(--fg); font-weight: 600; box-shadow: 0 0 0 1px var(--line); }
+
+button.icon {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--fg);
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 15px;
+}
+button.icon:hover { background: var(--chip); }
+button.icon[aria-pressed="true"] { background: var(--chip); border-color: var(--accent); }
+button.icon:disabled { opacity: 0.35; cursor: default; }
+
+button.link {
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+  padding: 2px 0;
+}
+button.link:disabled { color: var(--muted); cursor: default; }
+
+.status {
+  padding: 4px 8px;
+  color: var(--muted);
+  font-size: 12px;
+  min-height: 24px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.status.warn { color: var(--warn); }
+
+.chart-host { flex: 1; min-height: 240px; position: relative; }
+.chart-host .tradingview-widget-container { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.chart-host .tradingview-widget-container__widget { flex: 1; min-height: 0; }
+.tradingview-widget-copyright { font-size: 11px; padding: 2px 8px; color: var(--muted); }
+.tradingview-widget-copyright a { color: var(--accent); text-decoration: none; }
+.empty { padding: 24px 16px; color: var(--muted); text-align: center; }
+
+.settings {
+  border-top: 1px solid var(--line);
+  padding: 8px 10px 12px;
+  display: grid;
+  gap: 8px;
+  max-height: 55vh;
+  overflow: auto;
+}
+.settings label { display: grid; gap: 3px; color: var(--muted); font-size: 12px; }
+.settings label.check { display: flex; align-items: center; gap: 6px; color: var(--fg); }
+.settings input[type="text"], .settings input[type="number"], .settings select, .settings textarea {
+  font: inherit;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 4px 6px;
+}
+.hint { margin: 0; color: var(--muted); font-size: 11.5px; }
+code { font-family: Consolas, monospace; font-size: 11.5px; }
