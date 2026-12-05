@@ -69,6 +69,7 @@
    *        "sectors"  – list grouped by source table, JSON in `symbol-sectors` (+ mode=custom)
    *        "news"     – optional symbol: linked = that symbol's stories, unlinked = market feed
    *        "none"     – market-wide widget, no ledger symbols
+   *        "trade"    – one trade (Trade Identifier) from the selection or the slot's own picker (native only)
    * height: pixels, "fill" (takes remaining space) or "auto" (widget sizes itself)
    */
   function wc(id, name, category, bind, height, attrs, defaults, docPath, extra) {
@@ -171,7 +172,11 @@
       "calendars/economic-calendar"),
     wc("economic-map", "Economic Map", "Economics", "none", 420,
       ["region", "metric", "hide-legend", "metrics", "hide-selection"], { region: "global", metric: "gdp" },
-      "economics/economic-map")
+      "economics/economic-map"),
+
+    // ---- Ledger (drawn by the pane itself from workbook data with Lightweight Charts, not a TradingView widget)
+    { id: "trade-lifecycle", name: "Trade lifecycle", category: "Ledger", kind: "native", bind: "trade",
+      height: "fill", defaults: { contextDays: 14, showActions: true }, doc: "" }
   ];
 
   var BY_ID = {};
@@ -192,7 +197,7 @@
   /** What "Follow …" means for this widget, for the editor's checkbox. */
   function linkLabel(entry) {
     return { symbol: "focus symbol", news: "focus symbol", symbols: "list", sectors: "list",
-             "legacy-symbols": "focus symbol + list" }[entry.bind] || "ledger";
+             "legacy-symbols": "focus symbol + list", trade: "selected trade" }[entry.bind] || "ledger";
   }
   function isLinked(entry, slot) { return entry.bind !== "none" && slot.link !== false; }
   function needsFocus(entry, slot) {
@@ -348,8 +353,14 @@
       { id: "markets", name: "Markets", slots: [
         newSlot("heatmap", { id: "d12" }),
         newSlot("news-feed", { id: "d13", link: false, height: 480 }),
-        newSlot("economic-calendar", { id: "d14" })] }
+        newSlot("economic-calendar", { id: "d14" })] },
+      lifecycleLayout()
     ];
+  }
+
+  /** The "Trade lifecycle" default layout (also added once to layouts saved before it existed). */
+  function lifecycleLayout() {
+    return { id: "lifecycle", name: "Trade lifecycle", slots: [newSlot("trade-lifecycle", { id: "d15" })] };
   }
 
   /** Validate imported layouts JSON; drops unknown widgets instead of failing. */
@@ -381,6 +392,6 @@
     isBooleanAttr: isBooleanAttr, isLinked: isLinked, linkLabel: linkLabel, needsFocus: needsFocus,
     buildAttributes: buildAttributes, buildLegacyConfig: buildLegacyConfig,
     parseEmbedCode: parseEmbedCode, parseAttributes: parseAttributes,
-    newSlot: newSlot, defaultLayouts: defaultLayouts, sanitizeLayouts: sanitizeLayouts
+    newSlot: newSlot, defaultLayouts: defaultLayouts, lifecycleLayout: lifecycleLayout, sanitizeLayouts: sanitizeLayouts
   };
 });

@@ -16,11 +16,15 @@
 
   var S = window.LedgerSymbols;
   var W = window.LedgerWidgets;
-  var VERSION = "2.1.1";
+  var LC = window.LedgerLifecycle;
+  var VERSION = "2.2.0";
   var SETTINGS_KEY = "ledgerCharts.settings.v2";
   var LAYOUTS_KEY = "ledgerCharts.layouts.v2";
   var V1_KEY = "ledgerCharts.settings.v1";
   var POPOUT_KEY = "ledgerCharts.popout.v2";
+  var LIFECYCLE_ADDED_KEY = "ledgerCharts.lifecycleLayout.v1";   // the Trade lifecycle layout was offered once
+  var LC_CHUNK = 10000;                // rows per read when loading the big tables (keeps each sync small)
+  var LC_RELOAD_DEBOUNCE_MS = 2000;    // a KPI refresh rewrites these tables many times: reload once it settles
   // FT owns tableTVSymbolMap / tableSymbolAliases; KPI reads them through Power Query bridges named vw*.
   var MAP_TABLES = ["tableTVSymbolMap", "vwTVSymbolMap"];
   var ALIAS_TABLES = ["tableSymbolAliases", "vwSymbolAliases"];
@@ -69,7 +73,22 @@
     canPopOut: false,
     broadcastTimer: null,
     themeOverride: "",     // pop-out side: theme pushed by the pane
-    popoutLayout: (readJsonEarly(POPOUT_KEY) || {}).layout || ""
+    popoutLayout: (readJsonEarly(POPOUT_KEY) || {}).layout || "",
+    lc: {                  // Trade lifecycle (KPI data)
+      index: null,         // LedgerLifecycle.buildIndex(...) once loaded
+      loading: null,       // promise while loading
+      error: "",
+      version: 0,          // bumps on every (re)load, so open charts redraw
+      stale: false,
+      tables: {},          // role -> table name actually found
+      handlers: [],
+      timer: null,
+      tradeId: "",         // the trade being shown
+      tradeLabel: "",      // where it came from
+      list: [],            // trade ids for the picker
+      model: null,         // pop-out side: model pushed by the pane
+      popoutTrades: false
+    }
   };
   function readJsonEarly(key) {
     try { return JSON.parse(window.localStorage.getItem(key) || "null"); } catch (e) { return null; }
@@ -100,7 +119,25 @@
   function saveSettings() { writeJson(SETTINGS_KEY, state.settings); }
   function loadLayouts() {
     var raw = readJson(LAYOUTS_KEY);
-    if (raw) { try { var l = W.sanitizeLayouts(raw); if (l.length) return l; } catch (e) { /* fall through */ } }
+    if (raw) {
+      try {
+        var l = W.sanitizeLayouts(raw);
+        if (l.length) {
+          // Layouts saved before 2.2 don't have Trade lifecycle: add it once (deleting it later is respected).
+          if (!readJson(LIFECYCLE_ADDED_KEY)) {
+            if (!l.some(function (x) { return x.slots.some(function (sl) { return sl.widget === "trade-lifecycle"; }); })) {
+              var add = W.lifecycleLayout();
+              while (l.some(function (x) { return x.id === add.id; })) add.id += "_";
+              l.push(add);
+              writeJson(LAYOUTS_KEY, l);
+            }
+            writeJson(LIFECYCLE_ADDED_KEY, true);
+          }
+          return l;
+        }
+      } catch (e) { /* fall through */ }
+    }
+    writeJson(LIFECYCLE_ADDED_KEY, true);
     return W.defaultLayouts();
   }
   function saveLayouts() { writeJson(LAYOUTS_KEY, state.layouts); }
@@ -171,10 +208,11 @@
     var keep = {};
     layout.slots.forEach(function (slot) { keep[slot.id] = true; });
     Object.keys(state.slotEls).forEach(function (id) {
-      if (!keep[id]) { state.slotEls[id].wrap.remove(); delete state.slotEls[id]; }
+      if (!keep[id]) { clearHolder(state.slotEls[id]); state.slotEls[id].wrap.remove(); delete state.slotEls[id]; }
     });
 
     if (!layout.slots.length) {
+      Object.keys(state.slotEls).forEach(function (id) { clearHolder(state.slotEls[id]); });
       host.innerHTML = '<div class="empty">This layout is empty — press ✎ to add widgets.</div>';
       state.slotEls = {};
       updateOpenButton();
@@ -206,7 +244,7 @@
       if (here !== rec.wrap) {
         var moving = rec.wrap.parentNode === host;
         host.insertBefore(rec.wrap, here || null);
-        if (moving) { rec.el = null; rec.kind = ""; rec.key = ""; rec.holder.innerHTML = ""; }
+        if (moving) { clearHolder(rec); rec.el = null; rec.kind = ""; rec.key = ""; }
       }
       pos++;
       var h = slot.height;
@@ -214,16 +252,23 @@
       rec.wrap.style.height = (typeof h === "number") ? h + "px" : "";
 
       if (entry.kind === "wc") renderWc(rec, entry, slot, c);
+      else if (entry.kind === "native") renderLifecycle(rec, entry, slot, c);
       else renderLegacy(rec, entry, slot, c);
     });
     updateOpenButton();
     scheduleBroadcast();
   }
 
+  /** Empty a slot, first letting whatever is in it clean up (a Lightweight Chart must be removed explicitly). */
+  function clearHolder(rec) {
+    if (rec.destroy) { try { rec.destroy(); } catch (e) { /* already gone */ } rec.destroy = null; }
+    rec.holder.innerHTML = "";
+  }
+
   function showMsg(rec, text) {
     rec.wrap.classList.add("has-msg");   // a message needs no widget-sized box
     if (rec.kind === "msg" && rec.key === text) return;
-    rec.holder.innerHTML = "";
+    clearHolder(rec);
     var d = document.createElement("div");
     d.className = "slot-msg";
     d.textContent = text;
@@ -235,8 +280,9 @@
     var b = W.buildAttributes(entry, slot, c);
     if (b.missing) { showMsg(rec, b.missing); return; }
     ensureModule(entry);
+    rec.wrap.classList.remove("has-msg");
     if (!rec.el || rec.kind !== "wc" || rec.el.tagName.toLowerCase() !== entry.tag) {
-      rec.holder.innerHTML = "";
+      clearHolder(rec);
       rec.el = document.createElement(entry.tag);
       rec.el.className = "tv-el";
       rec.holder.appendChild(rec.el);
@@ -258,8 +304,9 @@
     var b = W.buildLegacyConfig(entry, slot, c);
     if (b.missing) { showMsg(rec, b.missing); return; }
     var key = JSON.stringify(b.config);
+    rec.wrap.classList.remove("has-msg");
     if (rec.kind === "legacy" && rec.key === key) return;   // unchanged: don't reload the iframe
-    rec.holder.innerHTML = "";
+    clearHolder(rec);
     var container = document.createElement("div");
     container.className = "tradingview-widget-container";
     var target = document.createElement("div");
@@ -282,6 +329,284 @@
     container.appendChild(script);
     rec.holder.appendChild(container);
     rec.kind = "legacy"; rec.key = key; rec.el = container;
+  }
+
+  // ================================================================ Trade lifecycle (KPI data, Lightweight Charts)
+  function layoutHasLifecycle(layout) {
+    return (layout || activeLayout()).slots.some(function (sl) { return sl.widget === "trade-lifecycle"; });
+  }
+  function lifecycleFollows() {
+    return activeLayout().slots.some(function (sl) { return sl.widget === "trade-lifecycle" && sl.link !== false; });
+  }
+
+  /**
+   * Read the named columns of one table in chunks. Returns { name, cols, rows } (rows as arrays, in
+   * `cols` order; a column the table doesn't have is left out of `cols`) or null when no table of
+   * any of `def.names` exists.
+   */
+  function readLcTable(context, def) {
+    var tables = def.names.map(function (n) { var t = context.workbook.tables.getItemOrNullObject(n); t.load("isNullObject,name"); return t; });
+    return context.sync().then(function () {
+      var t = tables.filter(function (x) { return !x.isNullObject; })[0];
+      if (!t) return null;
+      var header = t.getHeaderRowRange(); header.load("values");
+      var body = t.getRangeBetweenHeaderAndTotal(); body.load("rowIndex,columnIndex,rowCount");
+      var ws = t.worksheet;
+      return context.sync().then(function () {
+        var names = header.values[0].map(function (h) { return String(h).trim(); });
+        var missing = def.need.filter(function (c) { return names.indexOf(c) < 0; });
+        if (missing.length) throw new Error(t.name + " has no column " + missing.join(", "));
+        var cols = def.need.concat(def.opt).filter(function (c) { return names.indexOf(c) >= 0; });
+        var idx = cols.map(function (c) { return names.indexOf(c); });
+        var rows = [];
+        var total = body.rowCount;
+        // An empty table still reports one (blank) body row.
+        var start = 0;
+        function next() {
+          if (start >= total) return { name: t.name, cols: cols, rows: rows };
+          var n = Math.min(LC_CHUNK, total - start);
+          var parts = idx.map(function (ci) {
+            var r = ws.getRangeByIndexes(body.rowIndex + start, body.columnIndex + ci, n, 1);
+            r.load("values");
+            return r;
+          });
+          return context.sync().then(function () {
+            for (var i = 0; i < n; i++) {
+              var row = new Array(parts.length), blank = true;
+              for (var j = 0; j < parts.length; j++) { row[j] = parts[j].values[i][0]; if (row[j] !== "" && row[j] !== null) blank = false; }
+              if (!blank) rows.push(row);
+            }
+            start += n;
+            return next();
+          });
+        }
+        return next();
+      });
+    });
+  }
+
+  /** Load (or reload) every table the lifecycle view uses. Resolves when state.lc.index is ready. */
+  function loadLifecycleData(reason) {
+    if (!state.inExcel) return Promise.resolve();
+    if (state.lc.loading) return state.lc.loading;
+    var t0 = Date.now();
+    setStatus("Loading trade data" + (reason ? " (" + reason + ")" : "") + "…");
+    state.lc.loading = Excel.run(function (context) {
+      var raw = {}, found = {};
+      // The KPI marker table is read first: in FT it's missing, and FT then reads nothing else
+      // (the lifecycle view is KPI-only, and FT never reads KPI data).
+      var roles = [LC.KPI_MARKER].concat(Object.keys(LC.TABLES).filter(function (r) { return r !== LC.KPI_MARKER; }));
+      var chain = Promise.resolve();
+      roles.forEach(function (role) {
+        chain = chain.then(function () {
+          if (role !== LC.KPI_MARKER && !raw[LC.KPI_MARKER]) return;
+          return readLcTable(context, LC.TABLES[role]).then(function (t) { raw[role] = t; if (t) found[role] = t.name; });
+        });
+      });
+      return chain.then(function () { return { raw: raw, found: found }; });
+    }).then(function (res) {
+      state.lc.tables = res.found;
+      state.lc.index = LC.buildIndex(res.raw);
+      state.lc.list = LC.tradeList(state.lc.index);
+      state.lc.error = "";
+      state.lc.stale = false;
+      state.lc.version++;
+      watchLifecycleTables();
+      setStatus(state.lc.index.kpi
+        ? "Trade data loaded (" + state.lc.list.length + " trades, " + ((Date.now() - t0) / 1000).toFixed(1) + " s)."
+        : "Trade lifecycle charts are drawn in the KPI workbook.");
+    }).catch(function (e) {
+      state.lc.error = "Could not read the trade tables: " + errText(e);
+      setStatus(state.lc.error, true);
+    }).then(function () {
+      state.lc.loading = null;
+      renderAll();
+    });
+    return state.lc.loading;
+  }
+
+  /** Reload the lifecycle data after KPI refreshes those tables (debounced; only while it's on screen). */
+  function onLifecycleTableChanged() {
+    clearTimeout(state.lc.timer);
+    state.lc.timer = setTimeout(function () {
+      state.lc.stale = true;
+      if (layoutHasLifecycle()) loadLifecycleData("tables changed");
+    }, LC_RELOAD_DEBOUNCE_MS);
+    return Promise.resolve();
+  }
+  function watchLifecycleTables() {
+    if (!state.inExcel || !Office.context.requirements.isSetSupported("ExcelApi", "1.7")) return;
+    var old = state.lc.handlers;
+    state.lc.handlers = [];
+    var names = Object.keys(state.lc.tables).map(function (k) { return state.lc.tables[k]; });
+    Promise.all(old.map(function (h) {
+      return Excel.run(h.context, function (ctx2) { h.remove(); return ctx2.sync(); }).catch(function () { /* gone */ });
+    })).then(function () {
+      if (!names.length) return;
+      return Excel.run(function (context) {
+        names.forEach(function (n) { state.lc.handlers.push(context.workbook.tables.getItem(n).onChanged.add(onLifecycleTableChanged)); });
+        return context.sync();
+      });
+    }).catch(function (e) { setStatus("Could not watch the trade tables for changes: " + errText(e), true); });
+  }
+
+  function setTrade(id, label) {
+    id = String(id || "").trim();
+    if (!id || id === state.lc.tradeId) return false;
+    state.lc.tradeId = id;
+    state.lc.tradeLabel = label || "";
+    return true;
+  }
+
+  function lifecycleModel(slot) {
+    var cfg = slot.config || {};
+    var e = W.get("trade-lifecycle").defaults;
+    return LC.buildModel(state.lc.index, state.lc.tradeId, { contextDays: cfg.contextDays || e.contextDays });
+  }
+
+  function renderLifecycle(rec, entry, slot) {
+    if (!LC || !window.LightweightCharts) { showMsg(rec, "The chart library didn't load — check the connection and press ⟳."); return; }
+    var model;
+    if (POPOUT) {
+      model = state.lc.model;
+      if (!model) {
+        if (!state.lc.popoutTrades) { state.lc.popoutTrades = true; sendToPane({ type: "lifecycle" }); }
+        showMsg(rec, "Waiting for trade data from the pane… (it follows the trade selected in Excel or in the pane).");
+        return;
+      }
+    } else {
+      if (!state.inExcel) { showMsg(rec, "Trade lifecycle reads the KPI workbook — open the pane in Excel."); return; }
+      if (state.lc.error) { showMsg(rec, state.lc.error + " Press ⟳ to retry."); return; }
+      if (!state.lc.index) {
+        showMsg(rec, "Loading trade data…");
+        if (!state.lc.loading) loadLifecycleData();
+        return;
+      }
+      if (!state.lc.index.kpi) {
+        showMsg(rec, "Trade lifecycle charts are drawn in the KPI workbook — FT doesn't read KPI's snapshot tables. " +
+                     "Open the pane in KPI to chart a trade.");
+        return;
+      }
+      if (!state.lc.tradeId && state.lc.list.length) setTrade(state.lc.list[0], "most recent trade");
+      model = state.lc.tradeId ? lifecycleModel(slot) : null;
+    }
+    var theme = effectiveTheme();
+    var cfg = slot.config || {};
+    var showActions = cfg.showActions !== false;
+    var key = JSON.stringify([POPOUT ? (model && model.id) + "|" + JSON.stringify(model) : state.lc.tradeId, state.lc.version,
+                              theme, cfg.contextDays || 14, showActions]);
+    if (rec.kind === "lifecycle" && rec.key === key) return;
+    rec.wrap.classList.remove("has-msg");
+    clearHolder(rec);
+    rec.kind = "lifecycle"; rec.key = key; rec.el = null;
+
+    var box = el("div", { className: "lc" });
+    var head = el("div", { className: "lc-head" });
+    if (!POPOUT) {
+      var dlId = "lcTrades";
+      if (!document.getElementById(dlId)) document.body.appendChild(el("datalist", { id: dlId }));
+      var dl = document.getElementById(dlId);
+      if (dl.getAttribute("data-version") !== String(state.lc.version)) {
+        dl.innerHTML = "";
+        state.lc.list.forEach(function (id) { dl.appendChild(el("option", { value: id })); });
+        dl.setAttribute("data-version", String(state.lc.version));
+      }
+      var pick = el("input", { type: "text", className: "lc-pick", spellcheck: false, value: state.lc.tradeId,
+        title: "Type or pick a Trade Identifier" + (slot.link !== false ? " — selecting a row with a Trade Identifier in Excel also switches it" : ""),
+        "aria-label": "Trade Identifier",
+        on: { change: function () {
+          var v = pick.value.trim();
+          if (!LC.buildModel(state.lc.index, v, {})) { setStatus("“" + v + "” isn't a Trade Identifier in this workbook.", true); pick.value = state.lc.tradeId; return; }
+          if (setTrade(v, "picked")) {
+            // Keep the focus symbol (other widgets, Open in TradingView) on the trade's underlying.
+            var m = LC.buildModel(state.lc.index, v, {});
+            var r = !state.settings.pinned && m ? S.resolve(m.symbol, opts(false)) : null;
+            if (r) setFocus(r, "trade picked");
+            renderAll();
+          }
+        } } });
+      pick.setAttribute("list", dlId);
+      head.appendChild(pick);
+    } else {
+      head.appendChild(el("span", { className: "lc-title", text: model ? model.id : "" }));
+    }
+    box.appendChild(head);
+
+    if (!model) {
+      box.appendChild(el("div", { className: "slot-msg", text: state.lc.tradeId ? "“" + state.lc.tradeId + "” isn't in this workbook's trades." : "No trades found." }));
+      rec.holder.appendChild(box);
+      return;
+    }
+    var sum = LC.summary(model);
+    var windowText = "Chart " + LC.longDate(model.from) + " → " + LC.longDate(model.to) +
+      (state.lc.tradeLabel && !POPOUT ? " · " + state.lc.tradeLabel : "");
+    head.appendChild(el("span", { className: "lc-sub", text: sum.subtitle, title: sum.subtitle + "\n" + windowText }));
+    var stats = el("div", { className: "lc-stats" });
+    sum.stats.forEach(function (st) {
+      var v = el("b", { text: st[1] });
+      if (st[0] === "Net P&L" && model.netPnl !== null) v.className = model.netPnl >= 0 ? "pos" : "neg";
+      stats.appendChild(el("span", null, [el("span", { className: "k", text: st[0] }), v]));
+    });
+    box.appendChild(stats);
+    var notes = [];
+    if (model.priceNote) notes.push(model.priceNote);
+    if (model.fromLedger) notes.push("Not in vwTradeChains yet — summary built from the ledger rows.");
+    if (notes.length) box.appendChild(el("div", { className: "lc-note", text: notes.join(" ") }));
+
+    var chartHost = el("div", { className: "lc-chart" });
+    box.appendChild(chartHost);
+
+    var legend = el("div", { className: "lc-legend" });
+    function key2(color, text, style) {
+      legend.appendChild(el("span", null, [el("i", { className: "sw " + (style || ""), style: "--c:" + color }), document.createTextNode(text)]));
+    }
+    var pal = LC.palette(theme);
+    if (model.bars.length) { key2(pal.close, model.symbol + " close"); key2(pal.bar, "daily range", "bar"); }
+    if (model.legs.some(function (l) { return l.kind === "option" && l.side === "short"; })) key2(pal.short, "short strike", "dash");
+    if (model.legs.some(function (l) { return l.kind === "option" && l.side === "long"; })) key2(pal.long, "long strike", "dash");
+    if (model.legs.some(function (l) { return l.kind !== "option"; })) key2(pal.stock, "entry price");
+    if (model.pnl.length) key2(pal.up, "cum net P&L (cash)");
+    sum.riskStates.forEach(function (st) { key2(LC.RISK_COLORS[st] || pal.muted, st, "block"); });
+    box.appendChild(legend);
+
+    if (showActions && model.events.length) {
+      var tbl = el("table", { className: "lc-actions" });
+      model.events.forEach(function (ev) {
+        var stl = LC.EVENT_STYLE[ev.kind] || {};
+        tbl.appendChild(el("tr", null, [
+          el("td", { className: "d", text: LC.shortDate(ev.t) }),
+          el("td", { className: "kind", style: "color:" + (stl.color || "inherit"), text: ev.kind }),
+          el("td", { className: "what", text: ev.rows.join(" · ") }),
+          el("td", { className: "net " + (ev.net === null ? "" : ev.net >= 0 ? "pos" : "neg"), text: ev.net === null ? "" : LC.money(ev.net, true) })
+        ]));
+      });
+      var det = el("details", { className: "lc-actions-box" }, [el("summary", { text: "Ledger actions (" + model.events.length + ")" }), tbl]);
+      box.appendChild(det);
+    }
+    rec.holder.appendChild(box);
+    try {
+      var drawn = LC.drawChart(chartHost, model, { LightweightCharts: window.LightweightCharts, theme: theme });
+      rec.destroy = drawn.destroy;
+      rec.chart = drawn;
+    } catch (e) {
+      chartHost.appendChild(el("div", { className: "slot-msg", text: "Could not draw the chart: " + errText(e) }));
+    }
+  }
+
+  /** The model sent to the pop-out: thinned if very long so the message stays small. */
+  function popoutModel() {
+    if (!state.lc.index || !state.lc.index.kpi || !state.lc.tradeId) return null;
+    var m = LC.buildModel(state.lc.index, state.lc.tradeId, { contextDays: 14 });
+    if (!m) return null;
+    var thin = function (arr, max) {
+      if (arr.length <= max) return arr;
+      var step = Math.ceil(arr.length / max), out = [];
+      for (var i = 0; i < arr.length; i += step) out.push(arr[i]);
+      if (out[out.length - 1] !== arr[arr.length - 1]) out.push(arr[arr.length - 1]);
+      return out;
+    };
+    m.bars = thin(m.bars, 260); m.pnl = thin(m.pnl, 260); m.risk = thin(m.risk, 260);
+    return m;
   }
 
   function updateOpenButton() {
@@ -440,7 +765,8 @@
       if (tables) tables.load("items/name");
       return context.sync().then(function () {
         var cellValue = sel.values && sel.values[0] ? sel.values[0][0] : "";
-        var fallback = { raw: cellValue, strict: true, label: "selected cell" };
+        // A Trade Identifier typed in a plain cell or a PivotTable row label still selects the trade.
+        var fallback = { raw: cellValue, strict: true, label: "selected cell", tradeId: String(cellValue || "").trim() };
         if (!tables || !tables.items.length) return fallback;
         var t = tables.items[0];
         var header = t.getHeaderRowRange();
@@ -456,11 +782,16 @@
             colIdx = names.indexOf(SYMBOL_HEADERS[i]);
             if (colIdx >= 0) colName = header.values[0][colIdx];
           }
-          if (colIdx < 0) return fallback;
-          var cell = body.getCell(rowOff, colIdx);
-          cell.load("values");
+          var tradeIdx = names.indexOf("trade identifier");
+          if (colIdx < 0 && tradeIdx < 0) return fallback;
+          var cell = colIdx >= 0 ? body.getCell(rowOff, colIdx) : null;
+          var tcell = tradeIdx >= 0 ? body.getCell(rowOff, tradeIdx) : null;
+          if (cell) cell.load("values");
+          if (tcell) tcell.load("values");
           return context.sync().then(function () {
-            return { raw: cell.values[0][0], strict: false, label: t.name + " › " + colName };
+            var tid = tcell ? String(tcell.values[0][0] || "").trim() : "";
+            if (!cell) return { raw: cellValue, strict: true, label: "selected cell", tradeId: tid, tradeLabel: t.name };
+            return { raw: cell.values[0][0], strict: false, label: t.name + " › " + colName, tradeId: tid, tradeLabel: t.name };
           });
         });
       });
@@ -473,6 +804,12 @@
     var seq = ++state.selectionSeq;
     return readSelection().then(function (sel) {
       if (seq !== state.selectionSeq) return;                // a newer selection already won
+      // Trade lifecycle follows a selected Trade Identifier (only one that is really a trade).
+      if (sel && sel.tradeId && lifecycleFollows() && state.lc.index && state.lc.index.kpi &&
+          (state.lc.index.chains.has(sel.tradeId) || state.lc.index.ledger.has(sel.tradeId)) &&
+          LC.buildModel(state.lc.index, sel.tradeId, {})) {
+        if (setTrade(sel.tradeId, "selected in " + (sel.tradeLabel || "Excel"))) renderAll();
+      }
       var r = sel ? S.resolve(sel.raw, opts(sel.strict)) : null;
       if (!r) {
         if (!state.focus) setStatus("Select a row in a ledger table (or a ticker cell) — " + state.listNote);
@@ -564,7 +901,8 @@
   function broadcast() {
     if (!state.dialog) return;
     var payload = { type: "state", focus: state.focus, focusLabel: state.focusLabel, list: state.list,
-                    groups: state.groups, theme: effectiveTheme(), layouts: state.layouts, note: state.listNote };
+                    groups: state.groups, theme: effectiveTheme(), layouts: state.layouts, note: state.listNote,
+                    lifecycle: popoutModel() };
     try { state.dialog.messageChild(JSON.stringify(payload)); } catch (e) { /* window closing */ }
   }
 
@@ -591,6 +929,9 @@
     var m;
     try { m = JSON.parse(arg.message); } catch (e) { return; }
     if (m.type === "ready") broadcast();
+    else if (m.type === "lifecycle") {          // the pop-out shows Trade lifecycle: make sure the data is loaded
+      if (state.lc.index) broadcast(); else loadLifecycleData().then(broadcast);
+    }
     else if (m.type === "open") openExternal(m.url);
     else if (m.type === "focus") {
       var r = S.resolve(m.symbol, opts(false));
@@ -612,6 +953,7 @@
     state.focus = m.focus; state.focusLabel = m.focusLabel || "";
     state.list = m.list || []; state.groups = m.groups || [];
     state.themeOverride = m.theme === "dark" ? "dark" : "light";
+    state.lc.model = m.lifecycle || null;
     try { var l = W.sanitizeLayouts(m.layouts || []); if (l.length) state.layouts = l; } catch (e) { /* keep current */ }
     renderLayoutSelect();
     renderAll();
@@ -727,7 +1069,8 @@
           on: { click: function () { layout.slots.splice(i, 1); changed(); } } })
       ]);
       var li = el("li", null, [head]);
-      if (open) li.appendChild(entry.kind === "wc" ? wcSettings(entry, slot) : legacySettings(entry, slot));
+      if (open) li.appendChild(entry.kind === "wc" ? wcSettings(entry, slot)
+                             : entry.kind === "native" ? lifecycleSettings(entry, slot) : legacySettings(entry, slot));
       list.appendChild(li);
     });
   }
@@ -785,6 +1128,21 @@
     return box;
   }
 
+  function lifecycleSettings(entry, slot) {
+    slot.config = slot.config || {};
+    var box = el("div", { className: "attr-grid" });
+    var days = el("select", { on: { change: function () { slot.config.contextDays = parseInt(days.value, 10); changed(); } } });
+    [7, 14, 30, 60, 90].forEach(function (d) { days.appendChild(el("option", { value: String(d), text: d + " days" })); });
+    days.value = String(slot.config.contextDays || entry.defaults.contextDays);
+    var acts = el("input", { type: "checkbox", checked: slot.config.showActions !== false,
+      on: { change: function () { slot.config.showActions = acts.checked; changed(); } } });
+    box.appendChild(el("span", { className: "k", text: "Context before / after" })); box.appendChild(days);
+    box.appendChild(el("span", { className: "k", text: "Ledger action list" })); box.appendChild(acts);
+    var wrap = el("div", null, [box, el("p", { className: "hint",
+      text: "Drawn from KPI's own tables (vwTradeChains, vwLedger, vwPositionPairs, vwTradeChainSnapshots, vwOptionRiskSnapshots, factWiseDailyHistory). Follow on: selecting a row with a Trade Identifier switches the trade." })]);
+    return wrap;
+  }
+
   function legacySettings(entry, slot) {
     var box = el("div");
     var ta = el("textarea", { rows: 5, spellcheck: false, value: JSON.stringify(slot.config || {}, null, 1) });
@@ -802,7 +1160,7 @@
     sel.innerHTML = "";
     W.categories().forEach(function (c) {
       var g = el("optgroup", { label: c.name });
-      c.widgets.forEach(function (w) { g.appendChild(el("option", { value: w.id, text: w.name + (w.kind === "legacy" ? " (iframe)" : "") })); });
+      c.widgets.forEach(function (w) { g.appendChild(el("option", { value: w.id, text: w.name + (w.kind === "legacy" ? " (iframe)" : w.kind === "native" ? " (KPI)" : "") })); });
       sel.appendChild(g);
     });
   }
@@ -850,7 +1208,11 @@
 
     $("refreshBtn").addEventListener("click", function () {
       setStatus("Reloading…");
-      loadSymbolMaps().then(refreshEverything);
+      var lcWasLoaded = !!state.lc.index || !!state.lc.error;
+      state.lc.error = "";
+      loadSymbolMaps().then(refreshEverything).then(function () {
+        if (lcWasLoaded || layoutHasLifecycle()) return loadLifecycleData("reload");
+      });
     });
 
     $("openTvBtn").addEventListener("click", function () {
@@ -1056,6 +1418,8 @@
     else start(null);
   }
 
-  window.__ledgerCharts = { state: state, renderAll: renderAll, refreshEverything: refreshEverything, popout: POPOUT, setFocusText: function (t) {
+  window.__ledgerCharts = { state: state, renderAll: renderAll, refreshEverything: refreshEverything, popout: POPOUT,
+    loadLifecycleData: loadLifecycleData, setTrade: function (id) { if (setTrade(id, "test")) renderAll(); },
+    setFocusText: function (t) {
     var r = S.resolve(t, opts(false)); if (r) setFocus(r, "test"); } };
 })();

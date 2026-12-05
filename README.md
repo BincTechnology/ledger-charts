@@ -6,7 +6,7 @@ An Excel task pane that hosts **every TradingView widget**: charts, watchlists, 
 
 | Concept | What it does |
 |---|---|
-| **Layout** | A named stack of widgets. Pick one from the drop-down and edit it with ✎. Built-in layouts are **Chart**, **Trade desk**, **Research**, **Positions** and **Markets**. |
+| **Layout** | A named stack of widgets. Pick one from the drop-down and edit it with ✎. Built-in layouts are **Chart**, **Trade desk**, **Research**, **Positions**, **Markets** and **Trade lifecycle**. |
 | **Focus symbol** | The one symbol that single-symbol widgets show. It is set three ways: by the row you select in Excel (unless 📌 pinned), by **clicking any symbol inside a widget** (e.g. a ticker-tape item re-points the chart), or by typing in the symbol box. |
 | **List** | What the ticker, overview and watchlist widgets show: your **open positions** (`vwOpenTradeChains` and `tblHoldings`, shown as separate sections) or your **watchlist**. Choose under ⚙. |
 
@@ -15,6 +15,26 @@ An Excel task pane that hosts **every TradingView widget**: charts, watchlists, 
 The pane only **reads** the workbook. The one write is the optional "open with this workbook" flag.
 
 **Stays in step with the workbook.** The pane watches the position tables and `tableTVSymbolMap`. When a Power Query refresh or an edit changes them, the lists and exchanges update by themselves about a second after the refresh settles. As a safety net it also re-checks at most every 30 seconds while you work. ⟳ still forces an immediate reload.
+
+## Trade lifecycle (2.2, KPI only)
+
+One trade from open to close, with two weeks of context either side, drawn from KPI's own tables:
+
+| Panel | Source |
+|---|---|
+| Underlying's daily range and close | `factWiseDailyHistory` (STK/IDX rows from Ticker) |
+| Strike of every option leg (dashed; short orange, long teal), stock or futures entry price | `vwPositionPairs` |
+| Markers for every ledger action, grouped by day: OPEN, ADD, ROLL, REDUCE, CLOSE, EXPIRED, ASSIGNED, with the day's net cash | `vwLedger` |
+| Cumulative net P&L (cash) | `vwTradeChainSnapshots` |
+| Daily risk status band (Risk Free … At Risk) | `vwOptionRiskSnapshots` |
+
+- **Choosing the trade.** Select any row with a Trade Identifier (vwTradeChains, the ledger, a pivot cell holding the identifier), or type/pick it in the box at the top of the chart. Untick *Follow selected trade* in ✎ to keep the chart on one trade. Picking a trade also moves the focus symbol, so other widgets and *Open in TradingView* follow.
+- **Settings (✎ › ⚙):** context before/after (7–90 days) and the ledger action list on/off.
+- **Notes under the header** say when price history is missing or partial (Ticker hasn't harvested that symbol yet), and that futures have no price history (not in the market-data subscription); strikes, actions, P&L and risk still draw.
+- **KPI only, by design.** FT never reads KPI, and the snapshot tables live only in KPI. In FT the slot says so and reads nothing.
+- **Stays current.** It loads once (in chunks), then reloads about two seconds after a KPI refresh changes any of its tables.
+- **Pop-out.** A pop-out set to *Trade lifecycle* shows the pane's trade; select a trade in Excel or in the pane to change it.
+- Drawn with TradingView **Lightweight Charts** 5.3 (Apache-2.0, bundled in `vendor/`), not a TradingView widget, because widgets can't show ledger data or be saved as images. Snapshots come next.
 
 ## Widgets (22, all verified rendering on 2026-12-04)
 
@@ -32,6 +52,7 @@ The pane only **reads** the workbook. The one write is the optional "open with t
 | Symbol details | Symbol Info (iframe), Fundamental Data (iframe) | focus |
 | News | News Feed | focus, or untick *Follow* for a market feed |
 | Calendars / economics | Economic Calendar, Economic Map | market-wide |
+| Ledger | Trade lifecycle (drawn by the pane, KPI only) | selected trade |
 
 **Per-widget settings.** In ✎, ⚙ on a widget lists every setting TradingView's element accepts, with suggested values. Leave a setting blank to use TradingView's default. Each widget's **Follow …** box names what it follows (focus symbol, list, or focus symbol + list). Untick it to fix the widget to its own symbol(s) set in ⚙, or TradingView's default (usually AAPL) if you set none.
 
@@ -90,15 +111,17 @@ The **TV Symbol** column overrides everything for that row. **Exchange** only qu
 | `taskpane.html / .css / .js` | The pane. |
 | `widgets.js` | The widget catalog: tags, attributes and defaults taken from TradingView's own modules, plus how each widget is fed, layouts and the embed-code parser. |
 | `symbols.js` | Turns ledger values into TradingView symbols: proxies, exchanges, overrides. |
+| `lifecycle.js` | Trade lifecycle: reads KPI's tables into a per-trade model and draws it. |
+| `vendor/` | TradingView Lightweight Charts 5.3.0 and its Apache-2.0 licence. |
 | `assets/`, `README.html` | Icons and the support page. |
 | `kpi-bridge/` | Power Query bridges for KPI (not uploaded to GitHub). |
-| `test/` | `node --test test/symbols.test.js test/widgets.test.js` and `python3 test/run_harness.py`. Not needed at runtime. |
+| `test/` | `node --test test/symbols.test.js test/widgets.test.js test/lifecycle.test.js`, `python3 test/run_harness.py` and `python3 test/run_lifecycle.py` (real KPI data; needs `test/_data/kpi_extract.json`, which holds account data and is never uploaded). Not needed at runtime. |
 
 ## Deploy / update
 
 The site is hosted at `https://binctechnology.github.io/ledger-charts`; the manifest already points there.
 
-1. In the GitHub repo `ledger-charts`, upload every file in this folder except `test/` and `kpi-bridge/`, overwriting the old ones. Then **Commit changes**.
+1. In the GitHub repo `ledger-charts`, upload every file in this folder except `test/` and `kpi-bridge/`, overwriting the old ones (2.2 adds `lifecycle.js` and the `vendor/` folder — drag the folder in as a whole). Then **Commit changes**.
 2. Wait about 1–10 minutes for GitHub Pages to update. Then check that `https://binctechnology.github.io/ledger-charts/taskpane.html` shows the pane with a chart.
 3. **First install:** load `manifest.xml` through the Microsoft 365 admin center (Settings › Integrated apps › Upload custom apps). Alternatively, use a shared-folder catalog: File › Options › Trust Center › Trusted Add-in Catalogs, then Home › Add-ins › More Add-ins › SHARED FOLDER.
    **Updating from v1:** the manifest version changed to 2.0.0.0, so re-upload it in the admin center (or replace the file in the shared folder). If Excel keeps showing the old pane, close Excel and clear `%LOCALAPPDATA%\Microsoft\Office\16.0\Wef\`.

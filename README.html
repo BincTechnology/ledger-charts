@@ -16,7 +16,7 @@ th{background:#f5f5f5}code{background:#f3f3f3;padding:1px 4px;border-radius:3px;
 <tbody>
 <tr>
 <td><strong>Layout</strong></td>
-<td>A named stack of widgets. Pick one from the drop-down and edit it with ✎. Built-in layouts are <strong>Chart</strong>, <strong>Trade desk</strong>, <strong>Research</strong>, <strong>Positions</strong> and <strong>Markets</strong>.</td>
+<td>A named stack of widgets. Pick one from the drop-down and edit it with ✎. Built-in layouts are <strong>Chart</strong>, <strong>Trade desk</strong>, <strong>Research</strong>, <strong>Positions</strong>, <strong>Markets</strong> and <strong>Trade lifecycle</strong>.</td>
 </tr>
 <tr>
 <td><strong>Focus symbol</strong></td>
@@ -31,6 +31,47 @@ th{background:#f5f5f5}code{background:#f3f3f3;padding:1px 4px;border-radius:3px;
 <p>| <strong>Pop-out ⧉</strong> | Opens any layout in its own window, which you can move to another monitor. It follows the same focus symbol and list; clicks inside it re-focus everything. Pick its layout from its own drop-down. One pop-out at a time; it closes when the pane closes. |</p>
 <p>The pane only <strong>reads</strong> the workbook. The one write is the optional "open with this workbook" flag.</p>
 <p><strong>Stays in step with the workbook.</strong> The pane watches the position tables and <code>tableTVSymbolMap</code>. When a Power Query refresh or an edit changes them, the lists and exchanges update by themselves about a second after the refresh settles. As a safety net it also re-checks at most every 30 seconds while you work. ⟳ still forces an immediate reload.</p>
+<h2>Trade lifecycle (2.2, KPI only)</h2>
+<p>One trade from open to close, with two weeks of context either side, drawn from KPI's own tables:</p>
+<table>
+<thead>
+<tr>
+<th>Panel</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Underlying's daily range and close</td>
+<td><code>factWiseDailyHistory</code> (STK/IDX rows from Ticker)</td>
+</tr>
+<tr>
+<td>Strike of every option leg (dashed; short orange, long teal), stock or futures entry price</td>
+<td><code>vwPositionPairs</code></td>
+</tr>
+<tr>
+<td>Markers for every ledger action, grouped by day: OPEN, ADD, ROLL, REDUCE, CLOSE, EXPIRED, ASSIGNED, with the day's net cash</td>
+<td><code>vwLedger</code></td>
+</tr>
+<tr>
+<td>Cumulative net P&amp;L (cash)</td>
+<td><code>vwTradeChainSnapshots</code></td>
+</tr>
+<tr>
+<td>Daily risk status band (Risk Free … At Risk)</td>
+<td><code>vwOptionRiskSnapshots</code></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Choosing the trade.</strong> Select any row with a Trade Identifier (vwTradeChains, the ledger, a pivot cell holding the identifier), or type/pick it in the box at the top of the chart. Untick <em>Follow selected trade</em> in ✎ to keep the chart on one trade. Picking a trade also moves the focus symbol, so other widgets and <em>Open in TradingView</em> follow.</li>
+<li><strong>Settings (✎ › ⚙):</strong> context before/after (7–90 days) and the ledger action list on/off.</li>
+<li><strong>Notes under the header</strong> say when price history is missing or partial (Ticker hasn't harvested that symbol yet), and that futures have no price history (not in the market-data subscription); strikes, actions, P&amp;L and risk still draw.</li>
+<li><strong>KPI only, by design.</strong> FT never reads KPI, and the snapshot tables live only in KPI. In FT the slot says so and reads nothing.</li>
+<li><strong>Stays current.</strong> It loads once (in chunks), then reloads about two seconds after a KPI refresh changes any of its tables.</li>
+<li><strong>Pop-out.</strong> A pop-out set to <em>Trade lifecycle</em> shows the pane's trade; select a trade in Excel or in the pane to change it.</li>
+<li>Drawn with TradingView <strong>Lightweight Charts</strong> 5.3 (Apache-2.0, bundled in <code>vendor/</code>), not a TradingView widget, because widgets can't show ledger data or be saved as images. Snapshots come next.</li>
+</ul>
 <h2>Widgets (22, all verified rendering on 2026-12-04)</h2>
 <table>
 <thead>
@@ -100,6 +141,11 @@ th{background:#f5f5f5}code{background:#f3f3f3;padding:1px 4px;border-radius:3px;
 <td>Calendars / economics</td>
 <td>Economic Calendar, Economic Map</td>
 <td>market-wide</td>
+</tr>
+<tr>
+<td>Ledger</td>
+<td>Trade lifecycle (drawn by the pane, KPI only)</td>
+<td>selected trade</td>
 </tr>
 </tbody>
 </table>
@@ -243,6 +289,14 @@ th{background:#f5f5f5}code{background:#f3f3f3;padding:1px 4px;border-radius:3px;
 <td>Turns ledger values into TradingView symbols: proxies, exchanges, overrides.</td>
 </tr>
 <tr>
+<td><code>lifecycle.js</code></td>
+<td>Trade lifecycle: reads KPI's tables into a per-trade model and draws it.</td>
+</tr>
+<tr>
+<td><code>vendor/</code></td>
+<td>TradingView Lightweight Charts 5.3.0 and its Apache-2.0 licence.</td>
+</tr>
+<tr>
 <td><code>assets/</code>, <code>README.html</code></td>
 <td>Icons and the support page.</td>
 </tr>
@@ -252,14 +306,14 @@ th{background:#f5f5f5}code{background:#f3f3f3;padding:1px 4px;border-radius:3px;
 </tr>
 <tr>
 <td><code>test/</code></td>
-<td><code>node --test test/symbols.test.js test/widgets.test.js</code> and <code>python3 test/run_harness.py</code>. Not needed at runtime.</td>
+<td><code>node --test test/symbols.test.js test/widgets.test.js test/lifecycle.test.js</code>, <code>python3 test/run_harness.py</code> and <code>python3 test/run_lifecycle.py</code> (real KPI data; needs <code>test/_data/kpi_extract.json</code>, which holds account data and is never uploaded). Not needed at runtime.</td>
 </tr>
 </tbody>
 </table>
 <h2>Deploy / update</h2>
 <p>The site is hosted at <code>https://binctechnology.github.io/ledger-charts</code>; the manifest already points there.</p>
 <ol>
-<li>In the GitHub repo <code>ledger-charts</code>, upload every file in this folder except <code>test/</code> and <code>kpi-bridge/</code>, overwriting the old ones. Then <strong>Commit changes</strong>.</li>
+<li>In the GitHub repo <code>ledger-charts</code>, upload every file in this folder except <code>test/</code> and <code>kpi-bridge/</code>, overwriting the old ones (2.2 adds <code>lifecycle.js</code> and the <code>vendor/</code> folder — drag the folder in as a whole). Then <strong>Commit changes</strong>.</li>
 <li>Wait about 1–10 minutes for GitHub Pages to update. Then check that <code>https://binctechnology.github.io/ledger-charts/taskpane.html</code> shows the pane with a chart.</li>
 <li><strong>First install:</strong> load <code>manifest.xml</code> through the Microsoft 365 admin center (Settings › Integrated apps › Upload custom apps). Alternatively, use a shared-folder catalog: File › Options › Trust Center › Trusted Add-in Catalogs, then Home › Add-ins › More Add-ins › SHARED FOLDER.
    <strong>Updating from v1:</strong> the manifest version changed to 2.0.0.0, so re-upload it in the admin center (or replace the file in the shared folder). If Excel keeps showing the old pane, close Excel and clear <code>%LOCALAPPDATA%\Microsoft\Office\16.0\Wef\</code>.</li>
