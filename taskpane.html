@@ -74,6 +74,9 @@
     <label>Watchlist
       <textarea id="setWatchlist" rows="3" spellcheck="false"></textarea>
     </label>
+    <label>Snapshot folder in your OneDrive (Trade lifecycle › Save snapshot)
+      <input id="setSnapFolder" type="text" spellcheck="false" />
+    </label>
     <label class="check">
       <input id="setAutoOpen" type="checkbox" />
       Open this pane automatically with this workbook
@@ -103,9 +106,12 @@
 
   <!-- TradingView Lightweight Charts (Apache-2.0, vendored so the pane never depends on a third-party CDN). -->
   <script src="vendor/lightweight-charts.standalone.production.js"></script>
+  <!-- Microsoft Authentication Library (MIT): Excel signs the pane in to save snapshots to OneDrive. -->
+  <script src="vendor/msal-browser.min.js"></script>
   <script src="symbols.js"></script>
   <script src="widgets.js"></script>
   <script src="lifecycle.js"></script>
+  <script src="snapshots.js"></script>
   <script src="taskpane.js"></script>
 </body>
 </html>

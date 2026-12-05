@@ -34,7 +34,19 @@ One trade from open to close, with two weeks of context either side, drawn from 
 - **KPI only, by design.** FT never reads KPI, and the snapshot tables live only in KPI. In FT the slot says so and reads nothing.
 - **Stays current.** It loads once (in chunks), then reloads about two seconds after a KPI refresh changes any of its tables.
 - **Pop-out.** A pop-out set to *Trade lifecycle* shows the pane's trade; select a trade in Excel or in the pane to change it.
-- Drawn with TradingView **Lightweight Charts** 5.3 (Apache-2.0, bundled in `vendor/`), not a TradingView widget, because widgets can't show ledger data or be saved as images. Snapshots come next.
+- Drawn with TradingView **Lightweight Charts** 5.3 (Apache-2.0, bundled in `vendor/`), not a TradingView widget, because widgets can't show ledger data or be saved as images.
+
+### Save snapshot (2.3)
+
+**Save snapshot** (camera, top right of the chart) saves the trade as a PNG in your OneDrive, in `Fraxional Trading/Trading Ledgers/Chart Images` (change it under ⚙ › *Snapshot folder*).
+
+- **Name:** `<Trade Identifier>-<n>.png`, numbered after the trade's existing images, including your own `… TV-1.JPG` ones. A futures identifier's leading `/` becomes `_` (OneDrive doesn't allow `/` in names): `/MCLJ6 NPUT 2026.01.30` → `_MCLJ6 NPUT 2026.01.30-1.png`.
+- **The image** is always 1400 px wide whatever the pane's width, with a header (trade, strategy, window, dates, P&L) and a footer (legend, your note, when saved), so it explains itself when opened from a Journal link.
+- **Caption file** `<Trade Identifier>-<n>.json` beside it: the trade, the window, every ledger action, your note, the data date and the image's link. FT and KPI can show this without reading each other.
+- **Never overwrites, never deletes.** If two saves race for a number, the second takes the next one.
+- **Sign-in:** Excel signs the pane in (Microsoft nested app authentication; app registration "Ledger Charts", single tenant, permission `Files.ReadWrite`). The first save may ask once; after that it's silent. No password or secret is stored in the add-in. Needs Excel for Windows 2409+ or Excel on the web with the workbook in OneDrive.
+- After the first save, the header shows how many snapshots the trade has, with a link to the latest.
+- Snapshots are taken in KPI only; FT will get a gallery of them (next release).
 
 ## Widgets (22, all verified rendering on 2026-12-04)
 
@@ -112,16 +124,17 @@ The **TV Symbol** column overrides everything for that row. **Exchange** only qu
 | `widgets.js` | The widget catalog: tags, attributes and defaults taken from TradingView's own modules, plus how each widget is fed, layouts and the embed-code parser. |
 | `symbols.js` | Turns ledger values into TradingView symbols: proxies, exchanges, overrides. |
 | `lifecycle.js` | Trade lifecycle: reads KPI's tables into a per-trade model and draws it. |
-| `vendor/` | TradingView Lightweight Charts 5.3.0 and its Apache-2.0 licence. |
+| `snapshots.js` | Save snapshot: image, numbering, caption file, Excel sign-in, OneDrive (Microsoft Graph). |
+| `vendor/` | TradingView Lightweight Charts 5.3.0 (Apache-2.0) and Microsoft Authentication Library for the browser 5.31.0 (MIT), each with its licence. |
 | `assets/`, `README.html` | Icons and the support page. |
 | `kpi-bridge/` | Power Query bridges for KPI (not uploaded to GitHub). |
-| `test/` | `node --test test/symbols.test.js test/widgets.test.js test/lifecycle.test.js`, `python3 test/run_harness.py` and `python3 test/run_lifecycle.py` (real KPI data; needs `test/_data/kpi_extract.json`, which holds account data and is never uploaded). Not needed at runtime. |
+| `test/` | `node --test test/symbols.test.js test/widgets.test.js test/lifecycle.test.js test/snapshots.test.js`, `python3 test/run_harness.py` and `python3 test/run_lifecycle.py` (real KPI data; needs `test/_data/kpi_extract.json`, which holds account data and is never uploaded). Not needed at runtime. |
 
 ## Deploy / update
 
 The site is hosted at `https://binctechnology.github.io/ledger-charts`; the manifest already points there.
 
-1. In the GitHub repo `ledger-charts`, upload every file in this folder except `test/` and `kpi-bridge/`, overwriting the old ones (2.2 adds `lifecycle.js` and the `vendor/` folder — drag the folder in as a whole). Then **Commit changes**.
+1. In the GitHub repo `ledger-charts`, upload every file in this folder except `test/` and `kpi-bridge/`, overwriting the old ones (2.2–2.3 add `lifecycle.js`, `snapshots.js` and the `vendor/` folder — drag the folder in as a whole). Then **Commit changes**.
 2. Wait about 1–10 minutes for GitHub Pages to update. Then check that `https://binctechnology.github.io/ledger-charts/taskpane.html` shows the pane with a chart.
 3. **First install:** load `manifest.xml` through the Microsoft 365 admin center (Settings › Integrated apps › Upload custom apps). Alternatively, use a shared-folder catalog: File › Options › Trust Center › Trusted Add-in Catalogs, then Home › Add-ins › More Add-ins › SHARED FOLDER.
    **Updating from v1:** the manifest version changed to 2.0.0.0, so re-upload it in the admin center (or replace the file in the shared folder). If Excel keeps showing the old pane, close Excel and clear `%LOCALAPPDATA%\Microsoft\Office\16.0\Wef\`.

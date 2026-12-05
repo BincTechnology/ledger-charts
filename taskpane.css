@@ -135,3 +135,11 @@ code { font-family: Consolas, monospace; font-size: 11.5px; }
 .lc-actions td.d { white-space: nowrap; color: var(--muted); }
 .lc-actions td.kind { font-weight: 600; white-space: nowrap; }
 .lc-actions td.net { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.lc-snap { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: 11.5px; color: var(--muted); }
+.lc-snap-btn { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; font-size: 12px; }
+.lc-snap-btn[disabled] { opacity: .5; cursor: not-allowed; }
+.lc-saverow { display: flex; gap: 6px; flex: none; }
+.lc-note-in { flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px; color: var(--fg); }
+.lc-pick { order: 1; } .lc-sub { order: 2; } .lc-snap { order: 3; }
+.lc-saverow button.primary { background: var(--accent, #2f6fde); color: #fff; border-color: transparent; }

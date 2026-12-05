@@ -17,7 +17,8 @@
   var S = window.LedgerSymbols;
   var W = window.LedgerWidgets;
   var LC = window.LedgerLifecycle;
-  var VERSION = "2.2.0";
+  var SN = window.LedgerSnapshots;
+  var VERSION = "2.3.0";
   var SETTINGS_KEY = "ledgerCharts.settings.v2";
   var LAYOUTS_KEY = "ledgerCharts.layouts.v2";
   var V1_KEY = "ledgerCharts.settings.v1";
@@ -42,7 +43,8 @@
     sources: "vwOpenTradeChains, tblHoldings",
     watchlist: "SPY, QQQ, IWM, /MES",
     pinned: false,
-    activeLayout: "chart"
+    activeLayout: "chart",
+    snapshotFolder: "Fraxional Trading/Trading Ledgers/Chart Images"
   };
 
   var state = {
@@ -88,6 +90,10 @@
       list: [],            // trade ids for the picker
       model: null,         // pop-out side: model pushed by the pane
       popoutTrades: false
+    },
+    snap: {                // chart snapshots in OneDrive
+      saved: {},           // tradeId -> [{name, webUrl}] (from the folder listing)
+      saving: false
     }
   };
   function readJsonEarly(key) {
@@ -527,6 +533,7 @@
         } } });
       pick.setAttribute("list", dlId);
       head.appendChild(pick);
+      if (state.lc.tradeId && state.lc.index && state.lc.index.kpi && SN) head.appendChild(snapshotControls(rec, slot));
     } else {
       head.appendChild(el("span", { className: "lc-title", text: model ? model.id : "" }));
     }
@@ -591,6 +598,88 @@
     } catch (e) {
       chartHost.appendChild(el("div", { className: "slot-msg", text: "Could not draw the chart: " + errText(e) }));
     }
+  }
+
+  // ---------------------------------------------------------------- snapshots (OneDrive Chart Images)
+  var CAMERA_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg>';
+
+  function snapshotControls(rec, slot) {
+    var wrap = el("span", { className: "lc-snap" });
+    var btn = el("button", { type: "button", className: "lc-snap-btn", title: "Save this chart as an image in OneDrive › " + state.settings.snapshotFolder });
+    btn.innerHTML = CAMERA_SVG + "<span>Save snapshot</span>";
+    var saved = el("span", { className: "lc-saved" });
+    wrap.appendChild(btn); wrap.appendChild(saved);
+    rec.snapSaved = saved;
+    showSavedCount(saved, state.lc.tradeId);
+    btn.addEventListener("click", function () { openSaveRow(rec, slot); });
+    if (!SN.authSupported()) {
+      btn.disabled = true;
+      btn.title = "Saving needs Excel's built-in sign-in (Excel for Windows 2409+, or Excel on the web with the workbook in OneDrive).";
+    } else if (!state.snap.saved[state.lc.tradeId]) {
+      var id = state.lc.tradeId;
+      SN.existing(id, state.settings.snapshotFolder).then(function (list) {
+        state.snap.saved[id] = list;
+        if (rec.snapSaved && state.lc.tradeId === id) showSavedCount(rec.snapSaved, id);
+      }).catch(function () { /* not signed in yet, or folder missing: the count stays empty until a save */ });
+    }
+    return wrap;
+  }
+  function showSavedCount(span, id) {
+    var list = state.snap.saved[id];
+    span.innerHTML = "";
+    if (!list || !list.length) return;
+    var last = list[list.length - 1];
+    span.appendChild(document.createTextNode(list.length + " saved · "));
+    span.appendChild(el("a", { href: "#", text: "latest", title: last.name,
+      on: { click: function (e) { e.preventDefault(); openExternal(last.webUrl); } } }));
+  }
+  function openSaveRow(rec, slot) {
+    var box = rec.holder.querySelector(".lc");
+    if (!box || box.querySelector(".lc-saverow")) return;
+    var note = el("input", { type: "text", className: "lc-note-in", maxLength: 200,
+      placeholder: "Note for this snapshot (optional), e.g. “2nd roll — up and out to 27C”", "aria-label": "Snapshot note" });
+    var go = el("button", { type: "button", className: "primary", text: "Save" });
+    var cancel = el("button", { type: "button", text: "Cancel" });
+    var row = el("div", { className: "lc-saverow" }, [note, go, cancel]);
+    box.insertBefore(row, box.children[1] || null);
+    note.focus();
+    cancel.addEventListener("click", function () { row.remove(); });
+    note.addEventListener("keydown", function (e) { if (e.key === "Enter") go.click(); if (e.key === "Escape") cancel.click(); });
+    go.addEventListener("click", function () {
+      if (state.snap.saving) return;
+      state.snap.saving = true;
+      go.disabled = cancel.disabled = note.disabled = true;
+      go.textContent = "Saving…";
+      saveSnapshot(slot, note.value).then(function () { row.remove(); }, function () {
+        go.disabled = cancel.disabled = note.disabled = false; go.textContent = "Save";
+      }).then(function () { state.snap.saving = false; });
+    });
+  }
+  function saveSnapshot(slot, note) {
+    var model = lifecycleModel(slot);
+    if (!model) return Promise.reject(new Error("no trade"));
+    var savedAt = new Date();
+    var label = "Saved " + savedAt.toLocaleString() + " · Ledger Charts " + VERSION;
+    setStatus("Saving snapshot of " + model.id + "…");
+    return SN.renderImage(model, { LedgerLifecycle: LC, LightweightCharts: window.LightweightCharts, theme: effectiveTheme(),
+                                   note: String(note || "").trim(), savedLabel: label })
+      .then(function (png) {
+        return SN.save(model, png, { folder: state.settings.snapshotFolder, note: note, workbook: workbookName(),
+                                     version: VERSION, savedAt: savedAt.toISOString() });
+      })
+      .then(function (r) {
+        var list = (state.snap.saved[model.id] || []).concat([{ name: r.name, webUrl: r.webUrl }]);
+        state.snap.saved[model.id] = list;
+        Object.keys(state.slotEls).forEach(function (id) { var x = state.slotEls[id]; if (x.snapSaved) showSavedCount(x.snapSaved, model.id); });
+        setStatus("Saved " + r.name + " to " + state.settings.snapshotFolder + (r.captionError ? " (caption file failed: " + r.captionError + ")" : "") + ".",
+                  !!r.captionError);
+        return r;
+      })
+      .catch(function (e) { setStatus("Snapshot not saved: " + errText(e), true); throw e; });
+  }
+  function workbookName() {
+    try { var u = Office.context.document.url || ""; return decodeURIComponent(u.split(/[\\/]/).pop()); } catch (e) { return ""; }
   }
 
   /** The model sent to the pop-out: thinned if very long so the message stays small. */
@@ -1288,6 +1377,7 @@
     $("setMax").value = s.maxSymbols;
     $("setSources").value = s.sources;
     $("setWatchlist").value = s.watchlist;
+    $("setSnapFolder").value = s.snapshotFolder;
     function bindSetting(id, key, transform, needsList) {
       $(id).addEventListener("change", function () {
         state.settings[key] = transform ? transform($(id).value) : $(id).value;
@@ -1302,6 +1392,9 @@
     bindSetting("setSources", "sources", null, true);
     $("setSources").addEventListener("change", function () { watchTables(); });
     bindSetting("setWatchlist", "watchlist", null, true);
+    bindSetting("setSnapFolder", "snapshotFolder", function (v) {
+      var f = SN ? SN.normalizeFolder(v) : v; $("setSnapFolder").value = f; state.snap.saved = {}; return f;
+    });
 
     $("missingExBtn").addEventListener("click", function () {
       var m = missingExchanges();
