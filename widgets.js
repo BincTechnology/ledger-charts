@@ -189,6 +189,11 @@
   }
 
   /** Is this slot fed by the ledger? (symbol / list widgets with "link" on) */
+  /** What "Follow …" means for this widget, for the editor's checkbox. */
+  function linkLabel(entry) {
+    return { symbol: "focus symbol", news: "focus symbol", symbols: "list", sectors: "list",
+             "legacy-symbols": "focus symbol + list" }[entry.bind] || "ledger";
+  }
   function isLinked(entry, slot) { return entry.bind !== "none" && slot.link !== false; }
   function needsFocus(entry, slot) {
     return isLinked(entry, slot) && (entry.bind === "symbol");
@@ -256,8 +261,13 @@
       if (entry.bind === "symbol") {
         if (ctx.focus) c.symbol = ctx.focus.tv; else missing = "Select a symbol to show " + entry.name + ".";
       } else if (entry.bind === "legacy-symbols") {
-        if (ctx.list.length) c.symbols = ctx.list.map(function (r) { return [r.display, r.tv + "|1D"]; });
-        else missing = "No symbols in the list source.";
+        // Focus symbol first (it is the tab the widget opens on), then the list, without repeats.
+        var seen = {}, items = [];
+        (ctx.focus ? [ctx.focus] : []).concat(ctx.list).forEach(function (r) {
+          if (!seen[r.tv]) { seen[r.tv] = true; items.push(r); }
+        });
+        if (items.length) c.symbols = items.map(function (r) { return [r.display, r.tv + "|1D"]; });
+        else missing = "Select a symbol to show " + entry.name + ".";
       }
     }
     return { config: c, missing: missing };
@@ -368,7 +378,7 @@
   return {
     CATALOG: CATALOG, SUGGEST: SUGGEST, COMMON_ATTRS: COMMON_ATTRS,
     get: get, categories: categories, moduleUrl: moduleUrl, legacyUrl: legacyUrl,
-    isBooleanAttr: isBooleanAttr, isLinked: isLinked, needsFocus: needsFocus,
+    isBooleanAttr: isBooleanAttr, isLinked: isLinked, linkLabel: linkLabel, needsFocus: needsFocus,
     buildAttributes: buildAttributes, buildLegacyConfig: buildLegacyConfig,
     parseEmbedCode: parseEmbedCode, parseAttributes: parseAttributes,
     newSlot: newSlot, defaultLayouts: defaultLayouts, sanitizeLayouts: sanitizeLayouts

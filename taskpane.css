@@ -73,6 +73,8 @@ button.link:disabled { color: var(--muted); cursor: default; }
 .slot.auto .tradingview-widget-container { height: auto; }
 .tradingview-widget-copyright { font-size: 11px; padding: 2px 8px; color: var(--muted); }
 .tradingview-widget-copyright a { color: var(--accent); text-decoration: none; }
+.slot.has-msg { height: auto !important; flex: none; }
+.slot.has-msg > .w { position: relative; inset: auto; }
 .slot-msg { padding: 16px; color: var(--muted); text-align: center; border: 1px dashed var(--line); border-radius: 6px; margin: 4px 6px; }
 .empty { padding: 24px 16px; color: var(--muted); text-align: center; }
 

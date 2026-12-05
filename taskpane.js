@@ -16,10 +16,18 @@
 
   var S = window.LedgerSymbols;
   var W = window.LedgerWidgets;
-  var VERSION = "2.0.0";
+  var VERSION = "2.1.1";
   var SETTINGS_KEY = "ledgerCharts.settings.v2";
   var LAYOUTS_KEY = "ledgerCharts.layouts.v2";
   var V1_KEY = "ledgerCharts.settings.v1";
+  var POPOUT_KEY = "ledgerCharts.popout.v2";
+  // FT owns tableTVSymbolMap / tableSymbolAliases; KPI reads them through Power Query bridges named vw*.
+  var MAP_TABLES = ["tableTVSymbolMap", "vwTVSymbolMap"];
+  var ALIAS_TABLES = ["tableSymbolAliases", "vwSymbolAliases"];
+  var RELOAD_DEBOUNCE_MS = 1000;    // a Power Query refresh rewrites many cells: reload once it settles
+  var SAFETY_CHECK_MS = 30000;      // re-check the tables at most this often, in case a change event was missed
+  // This same page runs as the pop-out window (an Office dialog) when opened with ?popout=1.
+  var POPOUT = /[?&]popout=1(?:&|$)/.test(window.location.search);
   var SYMBOL_HEADERS = ["symbol", "underlying symbol", "underlying", "ticker", "tv symbol",
                         "trade identifier", "occ contract", "contractkey"];
   var SOURCE_LABELS = { vwopentradechains: "Open trades", tblholdings: "Holdings", vwopenpositions: "Open positions" };
@@ -50,8 +58,22 @@
     loadedModules: {},
     selectionSeq: 0,
     selectionTimer: null,
-    editorOpenSlot: null
+    editorOpenSlot: null,
+    mapTable: "",          // which map / alias tables this workbook has (for change watching)
+    aliasTable: "",
+    tableHandlers: [],     // Excel event registrations, removed before re-registering
+    reloadTimer: null,
+    lastCheck: 0,
+    listSig: "",
+    dialog: null,          // pane side: the open pop-out
+    canPopOut: false,
+    broadcastTimer: null,
+    themeOverride: "",     // pop-out side: theme pushed by the pane
+    popoutLayout: (readJsonEarly(POPOUT_KEY) || {}).layout || ""
   };
+  function readJsonEarly(key) {
+    try { return JSON.parse(window.localStorage.getItem(key) || "null"); } catch (e) { return null; }
+  }
 
   var $ = function (id) { return document.getElementById(id); };
 
@@ -88,8 +110,12 @@
   }
 
   function activeLayout() {
-    var l = state.layouts.filter(function (x) { return x.id === state.settings.activeLayout; })[0];
-    if (!l) { l = state.layouts[0]; state.settings.activeLayout = l.id; }
+    var want = POPOUT ? state.popoutLayout : state.settings.activeLayout;
+    var l = state.layouts.filter(function (x) { return x.id === want; })[0];
+    if (!l) {
+      l = state.layouts[0];
+      if (POPOUT) state.popoutLayout = l.id; else state.settings.activeLayout = l.id;
+    }
     return l;
   }
 
@@ -101,6 +127,7 @@
     el.classList.toggle("warn", !!warn);
   }
   function effectiveTheme() {
+    if (POPOUT && state.themeOverride) return state.themeOverride;
     var t = state.settings.theme;
     if (t === "light" || t === "dark") return t;
     try {
@@ -151,11 +178,13 @@
       host.innerHTML = '<div class="empty">This layout is empty — press ✎ to add widgets.</div>';
       state.slotEls = {};
       updateOpenButton();
+      scheduleBroadcast();
       return;
     }
     var emptyMsg = host.querySelector(".empty");
     if (emptyMsg) emptyMsg.remove();
 
+    var pos = 0;
     layout.slots.forEach(function (slot) {
       var entry = W.get(slot.widget);
       if (!entry) return;
@@ -169,7 +198,17 @@
         wrap.appendChild(holder);
         rec = state.slotEls[slot.id] = { wrap: wrap, holder: holder, el: null, kind: "", key: "" };
       }
-      host.appendChild(rec.wrap);   // appending an existing node moves it: keeps DOM order = layout order
+      // Never re-attach a widget that is already in place: detaching a TradingView Web Component
+      // (even to re-append it in the same spot) breaks its data feed, and later symbol changes then
+      // only half-apply (verified live 2026-12-04; the Advanced Chart is the one that recovers).
+      // A widget that really has to move (reordered) is rebuilt instead.
+      var here = host.children[pos];
+      if (here !== rec.wrap) {
+        var moving = rec.wrap.parentNode === host;
+        host.insertBefore(rec.wrap, here || null);
+        if (moving) { rec.el = null; rec.kind = ""; rec.key = ""; rec.holder.innerHTML = ""; }
+      }
+      pos++;
       var h = slot.height;
       rec.wrap.className = "slot " + (h === "fill" ? "fill" : h === "auto" ? "auto" : "fixed");
       rec.wrap.style.height = (typeof h === "number") ? h + "px" : "";
@@ -178,9 +217,11 @@
       else renderLegacy(rec, entry, slot, c);
     });
     updateOpenButton();
+    scheduleBroadcast();
   }
 
   function showMsg(rec, text) {
+    rec.wrap.classList.add("has-msg");   // a message needs no widget-sized box
     if (rec.kind === "msg" && rec.key === text) return;
     rec.holder.innerHTML = "";
     var d = document.createElement("div");
@@ -281,22 +322,27 @@
   function loadSymbolMaps() {
     if (!state.inExcel) return Promise.resolve();
     return Excel.run(function (context) {
-      var tables = ["tableTVSymbolMap", "tableSymbolAliases"].map(function (n) {
+      var names = MAP_TABLES.concat(ALIAS_TABLES);
+      var tables = names.map(function (n) {
         var t = context.workbook.tables.getItemOrNullObject(n);
         t.load("isNullObject");
         return t;
       });
       return context.sync().then(function () {
-        var ranges = tables.map(function (t) {
-          if (t.isNullObject) return null;
-          var rg = t.getRange();
-          rg.load("values");
-          return rg;
-        });
+        var pick = function (list) {
+          for (var i = 0; i < list.length; i++) {
+            var t = tables[names.indexOf(list[i])];
+            if (!t.isNullObject) { var rg = t.getRange(); rg.load("values"); return { name: list[i], range: rg }; }
+          }
+          return null;
+        };
+        var map = pick(MAP_TABLES), alias = pick(ALIAS_TABLES);
         return context.sync().then(function () {
-          state.overrides = ranges[0] ? S.mapFromTable(ranges[0].values, "Symbol", "TV Symbol") : new Map();
-          state.exchanges = ranges[0] ? S.mapFromTable(ranges[0].values, "Symbol", "Exchange") : new Map();
-          state.aliases = ranges[1] ? S.mapFromTable(ranges[1].values, "Old Symbol", "New Symbol") : new Map();
+          state.mapTable = map ? map.name : "";
+          state.aliasTable = alias ? alias.name : "";
+          state.overrides = map ? S.mapFromTable(map.range.values, "Symbol", "TV Symbol") : new Map();
+          state.exchanges = map ? S.mapFromTable(map.range.values, "Symbol", "Exchange") : new Map();
+          state.aliases = alias ? S.mapFromTable(alias.range.values, "Old Symbol", "New Symbol") : new Map();
         });
       });
     }).catch(function (e) { setStatus("Could not read symbol map tables: " + errText(e), true); });
@@ -375,6 +421,7 @@
       state.groups = fin.groups.filter(function (g) { return g.items.length; });
       state.list = [];
       state.groups.forEach(function (g) { state.list = state.list.concat(g.items); });
+      state.listSig = JSON.stringify(state.groups.map(function (g) { return [g.name, g.items.map(function (r) { return r.tv + "/" + r.q; })]; }));
       var note = (useWatchlist ? "Watchlist" : "Positions") + " · " + fin.kept + " symbol" + (fin.kept === 1 ? "" : "s");
       if (fin.total > fin.kept) note += " (first " + fin.kept + " of " + fin.total + ")";
       if (res.missing.length) note += " · not in this workbook: " + res.missing.join(", ");
@@ -433,6 +480,7 @@
         return;
       }
       setFocus(r, sel.label);
+      maybeSafetyCheck();
     }).catch(function (e) {
       if (seq === state.selectionSeq) setStatus("Could not read the selection: " + errText(e), true);
     });
@@ -443,6 +491,131 @@
     clearTimeout(state.selectionTimer);
     state.selectionTimer = setTimeout(function () { syncSelection(false); }, 250);   // debounce arrow-key travel
     return Promise.resolve();
+  }
+
+  // ================================================================ keep in step with the workbook
+  /** Re-resolve the focus with the current maps (e.g. after an Exchange was added). */
+  function reResolveFocus() {
+    if (!state.focus) return;
+    var again = S.resolve(state.focus.input, opts(false));
+    if (again) state.focus = again;
+  }
+
+  /**
+   * Reload maps + list from the workbook. Re-renders only if something actually changed,
+   * so the safety check never makes widgets flicker.
+   */
+  function reloadFromWorkbook(reason) {
+    if (!state.inExcel) return Promise.resolve();
+    state.lastCheck = Date.now();
+    var before = state.listSig + "|" + (state.focus ? state.focus.tv + "/" + state.focus.q : "");
+    return loadSymbolMaps().then(refreshList).then(function () {
+      reResolveFocus();
+      var after = state.listSig + "|" + (state.focus ? state.focus.tv + "/" + state.focus.q : "");
+      if (after === before) return;
+      renderAll();
+      setStatus("Updated from the workbook (" + reason + ") · " + state.listNote);
+    });
+  }
+
+  function onTableChanged() {
+    clearTimeout(state.reloadTimer);
+    state.reloadTimer = setTimeout(function () { reloadFromWorkbook("table changed"); }, RELOAD_DEBOUNCE_MS);
+    return Promise.resolve();
+  }
+
+  /** Safety net for changes that raise no event (e.g. a table that was missing when the pane opened). */
+  function maybeSafetyCheck() {
+    if (!state.inExcel || Date.now() - state.lastCheck < SAFETY_CHECK_MS) return;
+    reloadFromWorkbook("periodic check");
+  }
+
+  /** (Re)register change events on the position tables and the map/alias tables. */
+  function watchTables() {
+    if (!state.inExcel || !Office.context.requirements.isSetSupported("ExcelApi", "1.7")) return Promise.resolve();
+    var old = state.tableHandlers;
+    state.tableHandlers = [];
+    var removeOld = old.length
+      ? Promise.all(old.map(function (h) {
+          return Excel.run(h.context, function (ctx) { h.remove(); return ctx.sync(); }).catch(function () { /* already gone */ });
+        }))
+      : Promise.resolve();
+    return removeOld.then(function () {
+      var names = parseSources(state.settings.sources).map(function (x) { return x.table; });
+      [state.mapTable, state.aliasTable].forEach(function (n) { if (n) names.push(n); });
+      names = names.filter(function (n, i) { return names.indexOf(n) === i; });
+      return Excel.run(function (context) {
+        var ts = names.map(function (n) { var t = context.workbook.tables.getItemOrNullObject(n); t.load("isNullObject"); return t; });
+        return context.sync().then(function () {
+          ts.forEach(function (t) { if (!t.isNullObject) state.tableHandlers.push(t.onChanged.add(onTableChanged)); });
+          return context.sync();
+        });
+      });
+    }).catch(function (e) { setStatus("Could not watch tables for changes: " + errText(e), true); });
+  }
+
+  // ================================================================ pop-out window
+  function scheduleBroadcast() {
+    if (POPOUT || !state.dialog) return;
+    clearTimeout(state.broadcastTimer);
+    state.broadcastTimer = setTimeout(broadcast, 80);
+  }
+
+  function broadcast() {
+    if (!state.dialog) return;
+    var payload = { type: "state", focus: state.focus, focusLabel: state.focusLabel, list: state.list,
+                    groups: state.groups, theme: effectiveTheme(), layouts: state.layouts, note: state.listNote };
+    try { state.dialog.messageChild(JSON.stringify(payload)); } catch (e) { /* window closing */ }
+  }
+
+  function openPopout() {
+    if (state.dialog) { setStatus("The pop-out is already open — close it to open another."); return; }
+    var url = window.location.href.split(/[?#]/)[0] + "?popout=1";
+    Office.context.ui.displayDialogAsync(url, { height: 70, width: 55, displayInIframe: false, promptBeforeOpen: false }, function (res) {
+      if (res.status !== Office.AsyncResultStatus.Succeeded) {
+        setStatus("Could not open the pop-out: " + (res.error && res.error.message), true);
+        return;
+      }
+      var dlg = res.value;
+      state.dialog = dlg;
+      dlg.addEventHandler(Office.EventType.DialogMessageReceived, onPopoutMessage);
+      dlg.addEventHandler(Office.EventType.DialogEventReceived, function () {
+        state.dialog = null;                      // closed by the user (or the pane is going away)
+        setStatus("Pop-out closed.");
+      });
+      setStatus("Pop-out opened — it follows the same symbol and list.");
+    });
+  }
+
+  function onPopoutMessage(arg) {
+    var m;
+    try { m = JSON.parse(arg.message); } catch (e) { return; }
+    if (m.type === "ready") broadcast();
+    else if (m.type === "open") openExternal(m.url);
+    else if (m.type === "focus") {
+      var r = S.resolve(m.symbol, opts(false));
+      if (!r) return;
+      if (m.pin) { state.settings.pinned = true; saveSettings(); updatePin(); }
+      setFocus(r, m.label || "pop-out");
+    }
+  }
+
+  // pop-out side --------------------------------------------------
+  function sendToPane(obj) {
+    try { Office.context.ui.messageParent(JSON.stringify(obj)); } catch (e) { setStatus("Lost contact with the pane.", true); }
+  }
+
+  function onPaneMessage(arg) {
+    var m;
+    try { m = JSON.parse(arg.message); } catch (e) { return; }
+    if (m.type !== "state") return;
+    state.focus = m.focus; state.focusLabel = m.focusLabel || "";
+    state.list = m.list || []; state.groups = m.groups || [];
+    state.themeOverride = m.theme === "dark" ? "dark" : "light";
+    try { var l = W.sanitizeLayouts(m.layouts || []); if (l.length) state.layouts = l; } catch (e) { /* keep current */ }
+    renderLayoutSelect();
+    renderAll();
+    setStatus("Pop-out · " + (state.focus ? state.focus.display + " · " + state.focusLabel : "no symbol") + " · " + (m.note || ""));
   }
 
   // ================================================================ clicks inside widgets
@@ -462,6 +635,11 @@
     e.preventDefault();
     var d = e.detail || {};
     var sym = d.context && d.context.symbol;
+    if (POPOUT) {   // the pane owns the focus: ask it, and let it open links in the browser
+      if (sym) sendToPane({ type: "focus", symbol: sym, label: "clicked in pop-out " + String((d.context && d.context.widget) || "widget").replace(/^tv-/, "") });
+      else sendToPane({ type: "open", url: d.href });
+      return;
+    }
     var r = sym ? S.resolve(sym, opts(false)) : null;
     if (r && layoutUsesFocus()) {
       setFocus(r, "clicked in " + String((d.context && d.context.widget) || "widget").replace(/^tv-/, ""));
@@ -530,8 +708,10 @@
       var link = null;
       if (entry.bind !== "none") {
         var cb = el("input", { type: "checkbox", checked: slot.link !== false, on: { change: function () { slot.link = cb.checked; changed(); } } });
-        var what = entry.bind === "symbol" || entry.bind === "news" ? "focus symbol" : "list";
-        link = el("label", { className: "check", title: "Feed this widget from the ledger (" + what + ")" }, [cb, document.createTextNode("Linked")]);
+        var what = W.linkLabel(entry);
+        link = el("label", { className: "check",
+          title: "On: this widget follows the " + what + ". Off: it keeps its own symbol(s) (set in ⚙, or TradingView's default)." },
+          [cb, document.createTextNode("Follow " + what)]);
       }
       var open = state.editorOpenSlot === slot.id;
       var head = el("div", { className: "slot-head" }, [
@@ -635,6 +815,12 @@
     fillAddWidgetSelect();
 
     $("layoutSel").addEventListener("change", function () {
+      if (POPOUT) {
+        state.popoutLayout = $("layoutSel").value;
+        writeJson(POPOUT_KEY, { layout: state.popoutLayout });
+        renderAll();
+        return;
+      }
       state.settings.activeLayout = $("layoutSel").value;
       saveSettings();
       state.editorOpenSlot = null;
@@ -644,6 +830,7 @@
 
     $("focusInput").addEventListener("keydown", function (e) {
       if (e.key !== "Enter") return;
+      if (POPOUT) { sendToPane({ type: "focus", symbol: $("focusInput").value, label: "typed in pop-out", pin: true }); $("focusInput").blur(); return; }
       var r = S.resolve($("focusInput").value, opts(false));
       if (!r) { setStatus("“" + $("focusInput").value + "” is not a symbol.", true); return; }
       state.settings.pinned = true;
@@ -667,7 +854,13 @@
     });
 
     $("openTvBtn").addEventListener("click", function () {
-      if (state.focus) openExternal(S.tradingViewUrl(state.focus));
+      if (!state.focus) return;
+      if (POPOUT) sendToPane({ type: "open", url: S.tradingViewUrl(state.focus) });
+      else openExternal(S.tradingViewUrl(state.focus));
+    });
+    $("popBtn").addEventListener("click", openPopout);
+    $("helpBtn").addEventListener("click", function () {
+      openExternal(window.location.href.split(/[?#]/)[0].replace(/[^/]*$/, "") + "README.html");
     });
 
     $("editBtn").addEventListener("click", function () { togglePanel("editor"); });
@@ -745,6 +938,7 @@
     bindSetting("setListSource", "listSource", null, true);
     bindSetting("setMax", "maxSymbols", function (v) { var n = clampInt(v, 1, 60, DEFAULTS.maxSymbols); $("setMax").value = n; return n; }, true);
     bindSetting("setSources", "sources", null, true);
+    $("setSources").addEventListener("change", function () { watchTables(); });
     bindSetting("setWatchlist", "watchlist", null, true);
 
     $("missingExBtn").addEventListener("click", function () {
@@ -819,9 +1013,13 @@
 
   // ================================================================ startup
   function start(info) {
+    if (POPOUT) return startPopout(info);
     state.inExcel = !!(info && window.Office && info.host === Office.HostType.Excel);
     state.canReadTables = state.inExcel && Office.context.requirements.isSetSupported("ExcelApi", "1.9");
+    // messageChild (pane -> pop-out) needs DialogApi 1.2.
+    state.canPopOut = state.inExcel && Office.context.requirements.isSetSupported("DialogApi", "1.2");
     bindUi();
+    $("popBtn").hidden = !state.canPopOut;
     var ready = Promise.resolve();
     if (state.inExcel) {
       ready = loadSymbolMaps().then(function () {
@@ -829,9 +1027,26 @@
           context.workbook.onSelectionChanged.add(onSelectionChanged);
           return context.sync();
         });
-      }).catch(function (e) { setStatus("Startup issue: " + errText(e), true); });
+      }).then(watchTables).catch(function (e) { setStatus("Startup issue: " + errText(e), true); });
+      document.addEventListener("visibilitychange", function () { if (!document.hidden) maybeSafetyCheck(); });
     }
-    ready.then(refreshEverything);
+    ready.then(refreshEverything).then(function () { state.lastCheck = Date.now(); });
+  }
+
+  function startPopout(info) {
+    document.documentElement.classList.add("popout");
+    state.inExcel = false;
+    bindUi();
+    ["editBtn", "settingsBtn", "refreshBtn", "popBtn", "pinBtn", "helpBtn"].forEach(function (id) { $(id).hidden = true; });
+    $("focusInput").title = "Type a symbol and press Enter (the pane pins it)";
+    setStatus("Connecting to the pane…");
+    if (!(window.Office && Office.context && Office.context.ui && Office.context.ui.addHandlerAsync)) {
+      setStatus("Open the pop-out from the Ledger Charts pane in Excel.", true);
+      return;
+    }
+    Office.context.ui.addHandlerAsync(Office.EventType.DialogParentMessageReceived, onPaneMessage, function () {
+      sendToPane({ type: "ready" });
+    });
   }
 
   if (window.Office && typeof Office.onReady === "function") {
@@ -841,6 +1056,6 @@
     else start(null);
   }
 
-  window.__ledgerCharts = { state: state, renderAll: renderAll, refreshEverything: refreshEverything, setFocusText: function (t) {
+  window.__ledgerCharts = { state: state, renderAll: renderAll, refreshEverything: refreshEverything, popout: POPOUT, setFocusText: function (t) {
     var r = S.resolve(t, opts(false)); if (r) setFocus(r, "test"); } };
 })();
