@@ -18,7 +18,7 @@
   var W = window.LedgerWidgets;
   var LC = window.LedgerLifecycle;
   var SN = window.LedgerSnapshots;
-  var VERSION = "2.3.0";
+  var VERSION = "2.3.1";
   var SETTINGS_KEY = "ledgerCharts.settings.v2";
   var LAYOUTS_KEY = "ledgerCharts.layouts.v2";
   var V1_KEY = "ledgerCharts.settings.v1";
@@ -356,7 +356,7 @@
       var t = tables.filter(function (x) { return !x.isNullObject; })[0];
       if (!t) return null;
       var header = t.getHeaderRowRange(); header.load("values");
-      var body = t.getRangeBetweenHeaderAndTotal(); body.load("rowIndex,columnIndex,rowCount");
+      var body = t.getDataBodyRange(); body.load("rowIndex,columnIndex,rowCount");
       var ws = t.worksheet;
       return context.sync().then(function () {
         var names = header.values[0].map(function (h) { return String(h).trim(); });
