@@ -31,10 +31,14 @@
   /**
    * The file-name form of a Trade Identifier. OneDrive forbids " * : < > ? / \ | in names, and futures
    * identifiers start with "/" (e.g. "/MCLJ6 NPUT 2026.01.30"), so each of those becomes "_".
-   * The folder-listing queries in FT and KPI map names back with the same rule.
+   * The folder-listing query (qChartImages, FT and KPI) maps every "_" back to "/": no Trade
+   * Identifier contains "_" (checked against all 961 on 2026-12-05), and "/" is the only
+   * forbidden character that occurs (futures "/MCLJ6 …", spreads "VIX VCDS/VPCS …").
    */
   function fileKey(tradeId) {
-    return String(tradeId || "").trim().replace(/["*:<>?\/\\|]/g, "_").replace(/\s+/g, " ").replace(/[. ]+$/, "");
+    // Spacing inside the identifier is kept as is (qChartImages maps names back exactly);
+    // only leading/trailing spaces and trailing dots go, which OneDrive doesn't allow.
+    return String(tradeId || "").trim().replace(/["*:<>?\/\\|]/g, "_").replace(/[. ]+$/, "");
   }
   function escapeRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
 
@@ -338,6 +342,55 @@
       });
     });
   }
+  /**
+   * Every file in the folder with its thumbnail links, in one call (paged). Graph's thumbnail URLs
+   * are pre-signed and short-lived, so the gallery uses them directly as image sources.
+   * Returns [{ id, name, webUrl, thumb, large }].
+   */
+  function listWithThumbs(folder, tok, fetchFn) {
+    fetchFn = fetchFn || fetch;
+    var url = GRAPH + "/me/drive/root:/" + encodePath(normalizeFolder(folder)) +
+              ":/children?$select=id,name,webUrl&$expand=thumbnails&$top=200";
+    var all = [];
+    function page(u) {
+      return fetchFn(u, { headers: { Authorization: "Bearer " + tok } }).then(function (res) {
+        if (!res.ok) return graphError(res, "Listing the snapshot folder");
+        return res.json().then(function (j) {
+          (j.value || []).forEach(function (f) {
+            var t = (f.thumbnails || [])[0] || {};
+            all.push({ id: f.id, name: f.name, webUrl: f.webUrl,
+                       thumb: (t.medium || t.small || {}).url || "", large: (t.large || t.medium || {}).url || "" });
+          });
+          return j["@odata.nextLink"] ? page(j["@odata.nextLink"]) : all;
+        });
+      });
+    }
+    return page(url);
+  }
+  /** A pre-signed, short-lived link to the full-size file (for the gallery's enlarged view). */
+  function downloadUrl(itemId, tok, fetchFn) {
+    fetchFn = fetchFn || fetch;
+    return fetchFn(GRAPH + "/me/drive/items/" + encodeURIComponent(itemId) + "?$select=id,@microsoft.graph.downloadUrl",
+                   { headers: { Authorization: "Bearer " + tok } })
+      .then(function (res) { return res.ok ? res.json() : graphError(res, "Opening the image"); })
+      .then(function (j) { return j["@microsoft.graph.downloadUrl"] || ""; });
+  }
+  /** Gallery data: the folder's images (silent sign-in only), with thumbnails. */
+  function gallery(folder, deps) {
+    deps = deps || {};
+    var getToken = deps.token || function () { return token(false); };
+    return getToken().then(function (tok) {
+      return listWithThumbs(folder, tok, deps.fetch).then(function (items) {
+        return { items: items.filter(function (i) { return IMAGE_EXT.test(i.name); }), token: tok };
+      });
+    });
+  }
+  function fullSize(itemId, deps) {
+    deps = deps || {};
+    var getToken = deps.token || function () { return token(false); };
+    return getToken().then(function (tok) { return downloadUrl(itemId, tok, deps.fetch); });
+  }
+
   /** The trade's saved images (silent: no sign-in window). */
   function existing(tradeId, folder, deps) {
     deps = deps || {};
@@ -355,6 +408,7 @@
     fileKey: fileKey, imagesFor: imagesFor, nextNumber: nextNumber, imageName: imageName, captionName: captionName,
     encodePath: encodePath, normalizeFolder: normalizeFolder, caption: caption,
     renderImage: renderImage, authSupported: authSupported, token: token, diagnose: diagnose, describe: describe, resetClient: resetClient,
-    listFolder: listFolder, createFile: createFile, folderUrl: folderUrl, save: save, existing: existing
+    listFolder: listFolder, createFile: createFile, folderUrl: folderUrl, save: save, existing: existing,
+    listWithThumbs: listWithThumbs, downloadUrl: downloadUrl, gallery: gallery, fullSize: fullSize
   };
 });

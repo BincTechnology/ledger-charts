@@ -16,7 +16,7 @@ th{background:#f5f5f5}code{background:#f3f3f3;padding:1px 4px;border-radius:3px;
 <tbody>
 <tr>
 <td><strong>Layout</strong></td>
-<td>A named stack of widgets. Pick one from the drop-down and edit it with ✎. Built-in layouts are <strong>Chart</strong>, <strong>Trade desk</strong>, <strong>Research</strong>, <strong>Positions</strong>, <strong>Markets</strong> and <strong>Trade lifecycle</strong>.</td>
+<td>A named stack of widgets. Pick one from the drop-down and edit it with ✎. Built-in layouts are <strong>Chart</strong>, <strong>Trade desk</strong>, <strong>Research</strong>, <strong>Positions</strong>, <strong>Markets</strong>, <strong>Trade lifecycle</strong> and <strong>Snapshots</strong>.</td>
 </tr>
 <tr>
 <td><strong>Focus symbol</strong></td>
@@ -75,13 +75,25 @@ th{background:#f5f5f5}code{background:#f3f3f3;padding:1px 4px;border-radius:3px;
 <h3>Save snapshot (2.3)</h3>
 <p><strong>Save snapshot</strong> (camera, top right of the chart) saves the trade as a PNG in your OneDrive, in <code>Fraxional Trading/Trading Ledgers/Chart Images</code> (change it under ⚙ › <em>Snapshot folder</em>).</p>
 <ul>
-<li><strong>Name:</strong> <code>&lt;Trade Identifier&gt;-&lt;n&gt;.png</code>, numbered after the trade's existing images, including your own <code>… TV-1.JPG</code> ones. A futures identifier's leading <code>/</code> becomes <code>_</code> (OneDrive doesn't allow <code>/</code> in names): <code>/MCLJ6 NPUT 2026.01.30</code> → <code>_MCLJ6 NPUT 2026.01.30-1.png</code>.</li>
+<li><strong>Name:</strong> <code>&lt;Trade Identifier&gt;-&lt;n&gt;.png</code>, numbered after the trade's existing images, including your own <code>… TV-1.JPG</code> ones. Each <code>/</code> becomes <code>_</code> (see the gallery section).</li>
 <li><strong>The image</strong> is always 1400 px wide whatever the pane's width, with a header (trade, strategy, window, dates, P&amp;L) and a footer (legend, your note, when saved), so it explains itself when opened from a Journal link.</li>
 <li><strong>Caption file</strong> <code>&lt;Trade Identifier&gt;-&lt;n&gt;.json</code> beside it: the trade, the window, every ledger action, your note, the data date and the image's link. FT and KPI can show this without reading each other.</li>
 <li><strong>Never overwrites, never deletes.</strong> If two saves race for a number, the second takes the next one.</li>
 <li><strong>Sign-in:</strong> Excel signs the pane in (Microsoft nested app authentication; app registration "Ledger Charts", single tenant, permission <code>Files.ReadWrite</code>). The first save may ask once; after that it's silent. No password or secret is stored in the add-in. Needs Excel for Windows 2409+ or Excel on the web with the workbook in OneDrive.</li>
 <li>After the first save, the header shows how many snapshots the trade has, with a link to the latest.</li>
-<li>Snapshots are taken in KPI only; FT will get a gallery of them (next release).</li>
+<li>Snapshots are taken in KPI only. FT and KPI both view them with the <strong>Snapshots</strong> gallery.</li>
+</ul>
+<h3>Snapshots gallery (2.4, FT and KPI)</h3>
+<p>The <strong>Snapshots</strong> layout shows every image of the selected trade, newest first: Ledger Charts snapshots and your own screenshots in the Chart Images folder (e.g. <code>… TV-1.JPG</code>).</p>
+<ul>
+<li><strong>Choosing the trade.</strong> Select any row with a Trade Identifier (Trade Journal, Evaluation Log, vwTradeChains, …) or a cell holding one, or type/pick it in the box.</li>
+<li><strong>Tiles</strong> show the picture, its number (and tag), the date saved and your note. Click one to enlarge it; <strong>‹ Older / Newer ›</strong> step through, <strong>Open ↗</strong> opens it in OneDrive, <strong>← All</strong> goes back.</li>
+<li><strong>Pictures</strong> come from OneDrive through Excel's sign-in (silent once you've saved a snapshot). <strong>Notes and dates</strong> come from the workbook's own <code>qChartImages</code> table.</li>
+<li><strong><code>qChartImages</code></strong> (<code>kpi-bridge/qChartImages.pq</code>): add the same query to FT and to KPI, loaded to a table named <code>qChartImages</code>. It lists the Chart Images folder (Local or SharePoint, following <code>pSourceMode</code>), maps file names back to Trade Identifiers (<code>_</code> → <code>/</code>), and reads each snapshot's caption file. FT reads the OneDrive folder, never KPI.</li>
+<li><strong>Journal link:</strong> in <code>tableJournal[Images]</code>:
+  <code>=LET(id,[@[Trade Identifier]],n,IF(id="",0,COUNTIFS(qChartImages[Trade Identifier],id)),IF(n=0,"",HYPERLINK(XLOOKUP(id,qChartImages[Trade Identifier],qChartImages[Image Link],"",0,-1),n&amp;IF(n=1," image"," images"))))</code></li>
+<li>✎ › ⚙ sets thumbnails per row (1–4). Refreshes itself when <code>qChartImages</code> refreshes; ⟳ reloads the pictures.</li>
+<li><strong>File names:</strong> every <code>/</code> in a Trade Identifier is saved as <code>_</code> (OneDrive doesn't allow <code>/</code>): <code>/MCLJ6 NPUT 2026.01.30</code> → <code>_MCLJ6 NPUT 2026.01.30-1.png</code>, <code>VIX VCDS/VPCS 2025.05.16</code> → <code>VIX VCDS_VPCS 2025.05.16-1.png</code>.</li>
 </ul>
 <h2>Widgets (22, all verified rendering on 2026-12-04)</h2>
 <table>

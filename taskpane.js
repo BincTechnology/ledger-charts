@@ -18,12 +18,14 @@
   var W = window.LedgerWidgets;
   var LC = window.LedgerLifecycle;
   var SN = window.LedgerSnapshots;
-  var VERSION = "2.3.2";
+  var VERSION = "2.4.0";
   var SETTINGS_KEY = "ledgerCharts.settings.v2";
   var LAYOUTS_KEY = "ledgerCharts.layouts.v2";
   var V1_KEY = "ledgerCharts.settings.v1";
   var POPOUT_KEY = "ledgerCharts.popout.v2";
   var LIFECYCLE_ADDED_KEY = "ledgerCharts.lifecycleLayout.v1";   // the Trade lifecycle layout was offered once
+  var SNAPSHOTS_ADDED_KEY = "ledgerCharts.snapshotsLayout.v1";   // the Snapshots layout was offered once
+  var GALLERY_TABLES = ["qChartImages"];
   var LC_CHUNK = 10000;                // rows per read when loading the big tables (keeps each sync small)
   var LC_RELOAD_DEBOUNCE_MS = 2000;    // a KPI refresh rewrites these tables many times: reload once it settles
   // FT owns tableTVSymbolMap / tableSymbolAliases; KPI reads them through Power Query bridges named vw*.
@@ -94,6 +96,14 @@
     snap: {                // chart snapshots in OneDrive
       saved: {},           // tradeId -> [{name, webUrl}] (from the folder listing)
       saving: false
+    },
+    gal: {                 // Snapshots gallery
+      rows: null,          // qChartImages rows ({}s), or [] when the table isn't in this workbook
+      table: "",           // the table found
+      loading: null, error: "", handlers: [], timer: null, version: 0,
+      items: null,         // OneDrive listing with thumbnails (Graph), or null until loaded
+      itemsError: "", itemsLoading: null, itemsAt: 0,
+      view: null           // enlarged image: { tradeId, name }
     }
   };
   function readJsonEarly(key) {
@@ -129,21 +139,25 @@
       try {
         var l = W.sanitizeLayouts(raw);
         if (l.length) {
-          // Layouts saved before 2.2 don't have Trade lifecycle: add it once (deleting it later is respected).
-          if (!readJson(LIFECYCLE_ADDED_KEY)) {
-            if (!l.some(function (x) { return x.slots.some(function (sl) { return sl.widget === "trade-lifecycle"; }); })) {
-              var add = W.lifecycleLayout();
+          // Layouts saved before 2.2/2.4 lack Trade lifecycle / Snapshots: add each once
+          // (deleting it later is respected).
+          [[LIFECYCLE_ADDED_KEY, "trade-lifecycle", W.lifecycleLayout],
+           [SNAPSHOTS_ADDED_KEY, "trade-snapshots", W.snapshotsLayout]].forEach(function (m) {
+            if (readJson(m[0])) return;
+            if (!l.some(function (x) { return x.slots.some(function (sl) { return sl.widget === m[1]; }); })) {
+              var add = m[2]();
               while (l.some(function (x) { return x.id === add.id; })) add.id += "_";
               l.push(add);
               writeJson(LAYOUTS_KEY, l);
             }
-            writeJson(LIFECYCLE_ADDED_KEY, true);
-          }
+            writeJson(m[0], true);
+          });
           return l;
         }
       } catch (e) { /* fall through */ }
     }
     writeJson(LIFECYCLE_ADDED_KEY, true);
+    writeJson(SNAPSHOTS_ADDED_KEY, true);
     return W.defaultLayouts();
   }
   function saveLayouts() { writeJson(LAYOUTS_KEY, state.layouts); }
@@ -258,6 +272,7 @@
       rec.wrap.style.height = (typeof h === "number") ? h + "px" : "";
 
       if (entry.kind === "wc") renderWc(rec, entry, slot, c);
+      else if (entry.id === "trade-snapshots") renderGallery(rec, entry, slot, c);
       else if (entry.kind === "native") renderLifecycle(rec, entry, slot, c);
       else renderLegacy(rec, entry, slot, c);
     });
@@ -343,6 +358,15 @@
   }
   function lifecycleFollows() {
     return activeLayout().slots.some(function (sl) { return sl.widget === "trade-lifecycle" && sl.link !== false; });
+  }
+  function galleryFollows() {
+    return activeLayout().slots.some(function (sl) { return sl.widget === "trade-snapshots" && sl.link !== false; });
+  }
+  /** A Trade Identifier we know of: a KPI trade, or one with images in qChartImages. */
+  function knownTrade(id) {
+    if (!id) return false;
+    if (state.lc.index && (state.lc.index.chains.has(id) || state.lc.index.ledger.has(id))) return true;
+    return (state.gal.rows || []).some(function (r) { return r["Trade Identifier"] === id; });
   }
 
   /**
@@ -600,6 +624,175 @@
     }
   }
 
+  // ---------------------------------------------------------------- Snapshots gallery (FT and KPI)
+  // Lists a trade's images from the OneDrive Chart Images folder. Pictures come from OneDrive
+  // (Microsoft Graph, silent sign-in through Excel); notes and dates from this workbook's own
+  // qChartImages table when it has one. Reads nothing from the other workbook, so it's fine in FT.
+  function loadGalleryRows(reason) {
+    if (!state.inExcel) return Promise.resolve();
+    if (state.gal.loading) return state.gal.loading;
+    state.gal.loading = Excel.run(function (context) {
+      return readLcTable(context, { names: GALLERY_TABLES, need: ["Trade Identifier", "Image Name"],
+                                    opt: ["Image Number", "Tag", "Image Link", "Saved At", "Note", "Data As Of", "Source"] });
+    }).then(function (t) {
+      state.gal.table = t ? t.name : "";
+      state.gal.rows = t ? t.rows.map(function (r) { var o = {}; t.cols.forEach(function (c, i) { o[c] = r[i]; }); return o; }) : [];
+      state.gal.error = "";
+      state.gal.version++;
+      watchGalleryTable();
+    }).catch(function (e) {
+      state.gal.rows = [];
+      state.gal.error = "Could not read qChartImages: " + errText(e);
+    }).then(function () { state.gal.loading = null; renderAll(); });
+    return state.gal.loading;
+  }
+  function watchGalleryTable() {
+    if (!state.inExcel || !state.gal.table || state.gal.handlers.length || !Office.context.requirements.isSetSupported("ExcelApi", "1.7")) return;
+    Excel.run(function (context) {
+      state.gal.handlers.push(context.workbook.tables.getItem(state.gal.table).onChanged.add(function () {
+        clearTimeout(state.gal.timer);
+        state.gal.timer = setTimeout(function () { state.gal.items = null; loadGalleryRows("qChartImages changed"); }, LC_RELOAD_DEBOUNCE_MS);
+        return Promise.resolve();
+      }));
+      return context.sync();
+    }).catch(function () { /* auto-refresh is a convenience; ⟳ still works */ });
+  }
+  function loadGalleryItems(force) {
+    if (!SN || !SN.authSupported()) { state.gal.itemsError = "no-auth"; return Promise.resolve(); }
+    if (state.gal.itemsLoading) return state.gal.itemsLoading;
+    if (state.gal.items && !force && Date.now() - state.gal.itemsAt < 45 * 60000) return Promise.resolve();   // thumbnail links expire
+    state.gal.itemsLoading = SN.gallery(state.settings.snapshotFolder).then(function (g) {
+      state.gal.items = g.items; state.gal.itemsAt = Date.now(); state.gal.itemsError = "";
+    }, function (e) {
+      state.gal.items = null; state.gal.itemsError = SN.describe(e);
+    }).then(function () { state.gal.itemsLoading = null; state.gal.version++; renderAll(); });
+    return state.gal.itemsLoading;
+  }
+
+  /** The trade's images: OneDrive listing joined to qChartImages (either may be missing). Newest first. */
+  function galleryImages(tradeId) {
+    var byName = {};
+    (state.gal.rows || []).forEach(function (r) { if (r["Trade Identifier"] === tradeId) byName[r["Image Name"]] = { row: r }; });
+    if (state.gal.items) {
+      var mine = SN.imagesFor(tradeId, state.gal.items.map(function (i) { return i.name; }));
+      mine.forEach(function (m) {
+        var it = state.gal.items.filter(function (i) { return i.name === m.name; })[0];
+        byName[m.name] = byName[m.name] || {};
+        byName[m.name].item = it; byName[m.name].n = m.n;
+      });
+    }
+    return Object.keys(byName).map(function (name) {
+      var x = byName[name], r = x.row || {};
+      var n = x.n || (r["Image Number"] === "" ? null : r["Image Number"]);
+      return { name: name, n: n === undefined ? null : n, tag: r.Tag || "", note: r.Note || "",
+               saved: LC.iso(r["Saved At"]) || "", source: r.Source || "", link: r["Image Link"] || (x.item && x.item.webUrl) || "",
+               item: x.item || null };
+    }).sort(function (a, b) { return (b.n || 0) - (a.n || 0) || (a.name < b.name ? -1 : 1); });
+  }
+
+  function renderGallery(rec, entry, slot) {
+    if (POPOUT) { showMsg(rec, "The Snapshots gallery shows in the pane (it signs in through Excel)."); return; }
+    if (!state.inExcel) { showMsg(rec, "Snapshots reads this workbook's qChartImages table — open the pane in Excel."); return; }
+    if (state.gal.rows === null) { showMsg(rec, "Loading snapshots…"); loadGalleryRows(); return; }
+    if (state.gal.items === null && !state.gal.itemsError && !state.gal.itemsLoading) loadGalleryItems();
+    var tradeId = state.lc.tradeId;
+    var ids = {};
+    (state.gal.rows || []).forEach(function (r) { ids[r["Trade Identifier"]] = true; });
+    (state.gal.items || []).forEach(function (i) {
+      var m = /^(.*?)(?: [A-Za-z]{1,12})?-(\d+)\.(png|jpe?g)$/i.exec(i.name);
+      if (m) ids[m[1].replace(/_/g, "/")] = true;
+    });
+    var idList = Object.keys(ids).filter(Boolean).sort();
+    if (!tradeId && idList.length) {
+      // start on the most recently saved image's trade
+      var latest = (state.gal.rows || []).slice().sort(function (a, b) { return String(LC.iso(b["Saved At"]) || "").localeCompare(String(LC.iso(a["Saved At"]) || "")); })[0];
+      setTrade(latest ? latest["Trade Identifier"] : idList[0], "latest snapshot");
+    }
+    tradeId = state.lc.tradeId;
+    var imgs = tradeId ? galleryImages(tradeId) : [];
+    var cols = Math.max(1, Math.min(4, (slot.config && slot.config.columns) || 2));
+    var key = JSON.stringify([tradeId, state.gal.version, state.gal.view && state.gal.view.name, cols, !!state.gal.itemsError]);
+    if (rec.kind === "gallery" && rec.key === key) return;
+    rec.wrap.classList.remove("has-msg");
+    clearHolder(rec);
+    rec.kind = "gallery"; rec.key = key; rec.el = null;
+
+    var box = el("div", { className: "gal" });
+    var head = el("div", { className: "lc-head" });
+    var dlId = "galTrades";
+    if (!document.getElementById(dlId)) document.body.appendChild(el("datalist", { id: dlId }));
+    var dl = document.getElementById(dlId);
+    dl.innerHTML = ""; idList.forEach(function (id) { dl.appendChild(el("option", { value: id })); });
+    var pick = el("input", { type: "text", className: "lc-pick", spellcheck: false, value: tradeId || "",
+      "aria-label": "Trade Identifier", title: "Type or pick a Trade Identifier — selecting a row with a Trade Identifier in Excel also switches it",
+      on: { change: function () { if (setTrade(pick.value.trim(), "picked")) { state.gal.view = null; renderAll(); } } } });
+    pick.setAttribute("list", dlId);
+    head.appendChild(pick);
+    head.appendChild(el("span", { className: "lc-sub", text: imgs.length ? imgs.length + (imgs.length === 1 ? " image" : " images") : "" }));
+    box.appendChild(head);
+
+    var notes = [];
+    if (!state.gal.table) notes.push("qChartImages isn't in this workbook — add it for notes and dates (see Help).");
+    if (state.gal.error) notes.push(state.gal.error);
+    if (state.gal.itemsError === "no-auth") notes.push("Pictures need Excel's built-in sign-in (Excel for Windows 2409+); links still work.");
+    else if (state.gal.itemsError) notes.push("Couldn't load pictures from OneDrive: " + state.gal.itemsError + " — save one snapshot in KPI to sign in, then ⟳.");
+    if (notes.length) box.appendChild(el("div", { className: "lc-note", text: notes.join(" ") }));
+
+    if (!tradeId) {
+      box.appendChild(el("div", { className: "slot-msg", text: "No snapshots yet — save one from Trade lifecycle in KPI." }));
+    } else if (!imgs.length) {
+      box.appendChild(el("div", { className: "slot-msg", text: state.gal.itemsLoading ? "Loading pictures…" : "No snapshots for " + tradeId + "." }));
+    } else if (state.gal.view && state.gal.view.tradeId === tradeId) {
+      box.appendChild(galleryViewer(imgs, state.gal.view.name));
+    } else {
+      var grid = el("div", { className: "gal-grid", style: "grid-template-columns:repeat(" + cols + ",minmax(0,1fr))" });
+      imgs.forEach(function (im) {
+        var pic = im.item && im.item.thumb
+          ? el("img", { src: im.item.thumb, alt: im.name, loading: "lazy" })
+          : el("div", { className: "gal-noimg", text: state.gal.itemsLoading ? "…" : "no preview" });
+        var open = el("button", { type: "button", className: "gal-tile", title: im.name,
+          on: { click: function () { state.gal.view = { tradeId: tradeId, name: im.name }; renderAll(); } } }, [pic]);
+        open.setAttribute("aria-label", "Enlarge " + im.name);
+        var cap = el("div", { className: "gal-cap" }, [
+          el("b", { text: "#" + (im.n || "?") + (im.tag ? " " + im.tag : "") }),
+          document.createTextNode(im.saved ? " · " + LC.longDate(im.saved) : "")
+        ]);
+        var fig = el("figure", null, [open, cap]);
+        if (im.note) fig.appendChild(el("div", { className: "gal-note", text: im.note, title: im.note }));
+        grid.appendChild(fig);
+      });
+      box.appendChild(grid);
+    }
+    rec.holder.appendChild(box);
+  }
+
+  function galleryViewer(imgs, name) {
+    var i = Math.max(0, imgs.map(function (x) { return x.name; }).indexOf(name));
+    var im = imgs[i];
+    var wrap = el("div", { className: "gal-view" });
+    var nav = el("div", { className: "gal-nav" });
+    var go = function (j) { state.gal.view = { tradeId: state.lc.tradeId, name: imgs[j].name }; renderAll(); };
+    nav.appendChild(el("button", { type: "button", text: "← All", on: { click: function () { state.gal.view = null; renderAll(); } } }));
+    var older = el("button", { type: "button", text: "‹ Older", on: { click: function () { go(i + 1); } } }); older.disabled = i >= imgs.length - 1;
+    var newer = el("button", { type: "button", text: "Newer ›", on: { click: function () { go(i - 1); } } }); newer.disabled = i <= 0;
+    nav.appendChild(older); nav.appendChild(newer);
+    nav.appendChild(el("button", { type: "button", text: "Open ↗", title: "Open in the browser (OneDrive)",
+      on: { click: function () { openExternal(im.link); } } }));
+    wrap.appendChild(nav);
+    var img = el("img", { className: "gal-big", alt: im.name, src: (im.item && (im.item.large || im.item.thumb)) || "" });
+    wrap.appendChild(img);
+    if (im.item && im.item.id) {
+      // swap in the full-size picture once its (short-lived) download link arrives
+      SN.fullSize(im.item.id).then(function (u) { if (u && img.isConnected) img.src = u; }).catch(function () { /* keep the large thumbnail */ });
+    }
+    wrap.appendChild(el("div", { className: "gal-cap" }, [
+      el("b", { text: im.name }),
+      document.createTextNode((im.saved ? " · saved " + LC.longDate(im.saved) : "") + (im.source ? " · " + im.source : ""))
+    ]));
+    if (im.note) wrap.appendChild(el("div", { className: "gal-note full", text: im.note }));
+    return wrap;
+  }
+
   // ---------------------------------------------------------------- snapshots (OneDrive Chart Images)
   var CAMERA_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
     'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg>';
@@ -676,6 +869,7 @@
                                      version: VERSION, savedAt: savedAt.toISOString() });
       })
       .then(function (r) {
+        state.gal.items = null;          // the gallery picks the new image up on its next draw
         var list = (state.snap.saved[model.id] || []).concat([{ name: r.name, webUrl: r.webUrl }]);
         state.snap.saved[model.id] = list;
         Object.keys(state.slotEls).forEach(function (id) { var x = state.slotEls[id]; if (x.snapSaved) showSavedCount(x.snapSaved, model.id); });
@@ -908,6 +1102,10 @@
           (state.lc.index.chains.has(sel.tradeId) || state.lc.index.ledger.has(sel.tradeId)) &&
           LC.buildModel(state.lc.index, sel.tradeId, {})) {
         if (setTrade(sel.tradeId, "selected in " + (sel.tradeLabel || "Excel"))) renderAll();
+      } else if (sel && sel.tradeId && galleryFollows() &&
+                 // a Trade Identifier column (any table) always counts; a plain cell only if it's a known trade
+                 (sel.tradeLabel || knownTrade(sel.tradeId))) {
+        if (setTrade(sel.tradeId, "selected in " + (sel.tradeLabel || "Excel"))) { state.gal.view = null; renderAll(); }
       }
       var r = sel ? S.resolve(sel.raw, opts(sel.strict)) : null;
       if (!r) {
@@ -1169,6 +1367,7 @@
       ]);
       var li = el("li", null, [head]);
       if (open) li.appendChild(entry.kind === "wc" ? wcSettings(entry, slot)
+                             : entry.id === "trade-snapshots" ? gallerySettings(entry, slot)
                              : entry.kind === "native" ? lifecycleSettings(entry, slot) : legacySettings(entry, slot));
       list.appendChild(li);
     });
@@ -1227,6 +1426,17 @@
     return box;
   }
 
+  function gallerySettings(entry, slot) {
+    slot.config = slot.config || {};
+    var box = el("div", { className: "attr-grid" });
+    var cols = el("select", { on: { change: function () { slot.config.columns = parseInt(cols.value, 10); changed(); } } });
+    [1, 2, 3, 4].forEach(function (n) { cols.appendChild(el("option", { value: String(n), text: n + (n === 1 ? " column" : " columns") })); });
+    cols.value = String(slot.config.columns || entry.defaults.columns);
+    box.appendChild(el("span", { className: "k", text: "Thumbnails per row" })); box.appendChild(cols);
+    return el("div", null, [box, el("p", { className: "hint",
+      text: "Pictures come from OneDrive (signed in through Excel); notes and dates from this workbook's qChartImages table. Works in FT and KPI. Follow on: selecting a row with a Trade Identifier switches the trade." })]);
+  }
+
   function lifecycleSettings(entry, slot) {
     slot.config = slot.config || {};
     var box = el("div", { className: "attr-grid" });
@@ -1259,7 +1469,7 @@
     sel.innerHTML = "";
     W.categories().forEach(function (c) {
       var g = el("optgroup", { label: c.name });
-      c.widgets.forEach(function (w) { g.appendChild(el("option", { value: w.id, text: w.name + (w.kind === "legacy" ? " (iframe)" : w.kind === "native" ? " (KPI)" : "") })); });
+      c.widgets.forEach(function (w) { g.appendChild(el("option", { value: w.id, text: w.name + (w.kind === "legacy" ? " (iframe)" : w.id === "trade-lifecycle" ? " (KPI)" : "") })); });
       sel.appendChild(g);
     });
   }
@@ -1310,6 +1520,8 @@
       var lcWasLoaded = !!state.lc.index || !!state.lc.error;
       state.lc.error = "";
       loadSymbolMaps().then(refreshEverything).then(function () {
+        state.gal.items = null; state.gal.itemsError = "";
+        if (state.gal.rows !== null) loadGalleryRows("reload");
         if (lcWasLoaded || layoutHasLifecycle()) return loadLifecycleData("reload");
       });
     });

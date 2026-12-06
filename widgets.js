@@ -176,7 +176,9 @@
 
     // ---- Ledger (drawn by the pane itself from workbook data with Lightweight Charts, not a TradingView widget)
     { id: "trade-lifecycle", name: "Trade lifecycle", category: "Ledger", kind: "native", bind: "trade",
-      height: "fill", defaults: { contextDays: 14, showActions: true }, doc: "" }
+      height: "fill", defaults: { contextDays: 14, showActions: true }, doc: "" },
+    { id: "trade-snapshots", name: "Snapshots", category: "Ledger", kind: "native", bind: "trade",
+      height: "fill", defaults: { columns: 2 }, doc: "" }
   ];
 
   var BY_ID = {};
@@ -354,8 +356,14 @@
         newSlot("heatmap", { id: "d12" }),
         newSlot("news-feed", { id: "d13", link: false, height: 480 }),
         newSlot("economic-calendar", { id: "d14" })] },
-      lifecycleLayout()
+      lifecycleLayout(),
+      snapshotsLayout()
     ];
+  }
+
+  /** The "Snapshots" gallery layout (also added once to layouts saved before it existed). */
+  function snapshotsLayout() {
+    return { id: "snapshots", name: "Snapshots", slots: [newSlot("trade-snapshots", { id: "d16" })] };
   }
 
   /** The "Trade lifecycle" default layout (also added once to layouts saved before it existed). */
@@ -392,6 +400,6 @@
     isBooleanAttr: isBooleanAttr, isLinked: isLinked, linkLabel: linkLabel, needsFocus: needsFocus,
     buildAttributes: buildAttributes, buildLegacyConfig: buildLegacyConfig,
     parseEmbedCode: parseEmbedCode, parseAttributes: parseAttributes,
-    newSlot: newSlot, defaultLayouts: defaultLayouts, lifecycleLayout: lifecycleLayout, sanitizeLayouts: sanitizeLayouts
+    newSlot: newSlot, defaultLayouts: defaultLayouts, lifecycleLayout: lifecycleLayout, snapshotsLayout: snapshotsLayout, sanitizeLayouts: sanitizeLayouts
   };
 });

@@ -6,7 +6,7 @@ An Excel task pane that hosts **every TradingView widget**: charts, watchlists, 
 
 | Concept | What it does |
 |---|---|
-| **Layout** | A named stack of widgets. Pick one from the drop-down and edit it with ✎. Built-in layouts are **Chart**, **Trade desk**, **Research**, **Positions**, **Markets** and **Trade lifecycle**. |
+| **Layout** | A named stack of widgets. Pick one from the drop-down and edit it with ✎. Built-in layouts are **Chart**, **Trade desk**, **Research**, **Positions**, **Markets**, **Trade lifecycle** and **Snapshots**. |
 | **Focus symbol** | The one symbol that single-symbol widgets show. It is set three ways: by the row you select in Excel (unless 📌 pinned), by **clicking any symbol inside a widget** (e.g. a ticker-tape item re-points the chart), or by typing in the symbol box. |
 | **List** | What the ticker, overview and watchlist widgets show: your **open positions** (`vwOpenTradeChains` and `tblHoldings`, shown as separate sections) or your **watchlist**. Choose under ⚙. |
 
@@ -40,13 +40,26 @@ One trade from open to close, with two weeks of context either side, drawn from 
 
 **Save snapshot** (camera, top right of the chart) saves the trade as a PNG in your OneDrive, in `Fraxional Trading/Trading Ledgers/Chart Images` (change it under ⚙ › *Snapshot folder*).
 
-- **Name:** `<Trade Identifier>-<n>.png`, numbered after the trade's existing images, including your own `… TV-1.JPG` ones. A futures identifier's leading `/` becomes `_` (OneDrive doesn't allow `/` in names): `/MCLJ6 NPUT 2026.01.30` → `_MCLJ6 NPUT 2026.01.30-1.png`.
+- **Name:** `<Trade Identifier>-<n>.png`, numbered after the trade's existing images, including your own `… TV-1.JPG` ones. Each `/` becomes `_` (see the gallery section).
 - **The image** is always 1400 px wide whatever the pane's width, with a header (trade, strategy, window, dates, P&L) and a footer (legend, your note, when saved), so it explains itself when opened from a Journal link.
 - **Caption file** `<Trade Identifier>-<n>.json` beside it: the trade, the window, every ledger action, your note, the data date and the image's link. FT and KPI can show this without reading each other.
 - **Never overwrites, never deletes.** If two saves race for a number, the second takes the next one.
 - **Sign-in:** Excel signs the pane in (Microsoft nested app authentication; app registration "Ledger Charts", single tenant, permission `Files.ReadWrite`). The first save may ask once; after that it's silent. No password or secret is stored in the add-in. Needs Excel for Windows 2409+ or Excel on the web with the workbook in OneDrive.
 - After the first save, the header shows how many snapshots the trade has, with a link to the latest.
-- Snapshots are taken in KPI only; FT will get a gallery of them (next release).
+- Snapshots are taken in KPI only. FT and KPI both view them with the **Snapshots** gallery.
+
+### Snapshots gallery (2.4, FT and KPI)
+
+The **Snapshots** layout shows every image of the selected trade, newest first: Ledger Charts snapshots and your own screenshots in the Chart Images folder (e.g. `… TV-1.JPG`).
+
+- **Choosing the trade.** Select any row with a Trade Identifier (Trade Journal, Evaluation Log, vwTradeChains, …) or a cell holding one, or type/pick it in the box.
+- **Tiles** show the picture, its number (and tag), the date saved and your note. Click one to enlarge it; **‹ Older / Newer ›** step through, **Open ↗** opens it in OneDrive, **← All** goes back.
+- **Pictures** come from OneDrive through Excel's sign-in (silent once you've saved a snapshot). **Notes and dates** come from the workbook's own `qChartImages` table.
+- **`qChartImages`** (`kpi-bridge/qChartImages.pq`): add the same query to FT and to KPI, loaded to a table named `qChartImages`. It lists the Chart Images folder (Local or SharePoint, following `pSourceMode`), maps file names back to Trade Identifiers (`_` → `/`), and reads each snapshot's caption file. FT reads the OneDrive folder, never KPI.
+- **Journal link:** in `tableJournal[Images]`:
+  `=LET(id,[@[Trade Identifier]],n,IF(id="",0,COUNTIFS(qChartImages[Trade Identifier],id)),IF(n=0,"",HYPERLINK(XLOOKUP(id,qChartImages[Trade Identifier],qChartImages[Image Link],"",0,-1),n&IF(n=1," image"," images"))))`
+- ✎ › ⚙ sets thumbnails per row (1–4). Refreshes itself when `qChartImages` refreshes; ⟳ reloads the pictures.
+- **File names:** every `/` in a Trade Identifier is saved as `_` (OneDrive doesn't allow `/`): `/MCLJ6 NPUT 2026.01.30` → `_MCLJ6 NPUT 2026.01.30-1.png`, `VIX VCDS/VPCS 2025.05.16` → `VIX VCDS_VPCS 2025.05.16-1.png`.
 
 ## Widgets (22, all verified rendering on 2026-12-04)
 
