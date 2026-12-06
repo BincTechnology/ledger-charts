@@ -18,7 +18,7 @@
   var W = window.LedgerWidgets;
   var LC = window.LedgerLifecycle;
   var SN = window.LedgerSnapshots;
-  var VERSION = "2.3.1";
+  var VERSION = "2.3.2";
   var SETTINGS_KEY = "ledgerCharts.settings.v2";
   var LAYOUTS_KEY = "ledgerCharts.layouts.v2";
   var V1_KEY = "ledgerCharts.settings.v1";
@@ -644,19 +644,26 @@
     var row = el("div", { className: "lc-saverow" }, [note, go, cancel]);
     box.insertBefore(row, box.children[1] || null);
     note.focus();
-    cancel.addEventListener("click", function () { row.remove(); });
+    var cancelled = false;
+    cancel.addEventListener("click", function () {
+      // Also works while saving: the row goes and the pane is free again. A save already past sign-in
+      // still finishes in the background and reports itself in the status bar.
+      if (state.snap.saving) { cancelled = true; state.snap.saving = false; setStatus("Save cancelled."); }
+      row.remove();
+    });
     note.addEventListener("keydown", function (e) { if (e.key === "Enter") go.click(); if (e.key === "Escape") cancel.click(); });
     go.addEventListener("click", function () {
       if (state.snap.saving) return;
       state.snap.saving = true;
-      go.disabled = cancel.disabled = note.disabled = true;
+      go.disabled = note.disabled = true;
       go.textContent = "Saving…";
-      saveSnapshot(slot, note.value).then(function () { row.remove(); }, function () {
-        go.disabled = cancel.disabled = note.disabled = false; go.textContent = "Save";
-      }).then(function () { state.snap.saving = false; });
+      saveSnapshot(slot, note.value, function () { return cancelled; }).then(function () { row.remove(); }, function () {
+        go.disabled = note.disabled = false; go.textContent = "Save";
+      }).then(function () { if (!cancelled) state.snap.saving = false; });
     });
   }
-  function saveSnapshot(slot, note) {
+  function saveSnapshot(slot, note, isCancelled) {
+    isCancelled = isCancelled || function () { return false; };
     var model = lifecycleModel(slot);
     if (!model) return Promise.reject(new Error("no trade"));
     var savedAt = new Date();
@@ -676,7 +683,10 @@
                   !!r.captionError);
         return r;
       })
-      .catch(function (e) { setStatus("Snapshot not saved: " + errText(e), true); throw e; });
+      .catch(function (e) {
+        if (!isCancelled()) setStatus("Snapshot not saved: " + SN.describe(e) + " — ⚙ › OneDrive sign-in › Test sign-in shows details.", true);
+        throw e;
+      });
   }
   function workbookName() {
     try { var u = Office.context.document.url || ""; return decodeURIComponent(u.split(/[\\/]/).pop()); } catch (e) { return ""; }
@@ -1392,6 +1402,13 @@
     bindSetting("setSources", "sources", null, true);
     $("setSources").addEventListener("change", function () { watchTables(); });
     bindSetting("setWatchlist", "watchlist", null, true);
+    $("authTestBtn").addEventListener("click", function () {
+      var out = $("authTestOut");
+      out.hidden = false; out.value = "Testing Excel's sign-in…";
+      $("authTestBtn").disabled = true;
+      SN.diagnose().then(function (t) { out.value = t; }, function (e) { out.value = "Test failed: " + SN.describe(e); })
+        .then(function () { $("authTestBtn").disabled = false; out.select(); });
+    });
     bindSetting("setSnapFolder", "snapshotFolder", function (v) {
       var f = SN ? SN.normalizeFolder(v) : v; $("setSnapFolder").value = f; state.snap.saved = {}; return f;
     });

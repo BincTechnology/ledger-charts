@@ -167,6 +167,25 @@
 
   // ------------------------------------------------------------------ sign-in (Excel brokers it)
   var pca = null, pcaPromise = null;
+  var LOG_MAX = 200, authLog = [];          // MSAL's own log (no personal data), for "Test sign-in"
+  function logLine(level, message) {
+    authLog.push(new Date().toISOString().slice(11, 19) + " " + ["E", "W", "I", "V", "T"][level] + " " + message);
+    if (authLog.length > LOG_MAX) authLog.splice(0, authLog.length - LOG_MAX);
+  }
+  /** Is Excel's sign-in bridge (nested app authentication) actually present on this page? */
+  function bridgePresent() { return typeof window !== "undefined" && window.nestedAppAuthBridge !== undefined; }
+  /** A sign-in error as one readable line: MSAL code, Entra AADSTS code and correlation id when present. */
+  function describe(e) {
+    if (!e) return "unknown error";
+    var parts = [];
+    if (e.errorCode) parts.push(e.errorCode);
+    var msg = String(e.errorMessage || e.message || e);
+    var aad = /AADSTS\d+[^.\r\n]*/.exec(msg);
+    parts.push(aad ? aad[0] : msg.split(/\r?\n/)[0].slice(0, 240));
+    if (e.subError) parts.push("sub-error " + e.subError);
+    if (e.correlationId) parts.push("correlation " + e.correlationId);
+    return parts.join(" · ");
+  }
   /** Reject if `p` hasn't settled in `ms` (a sign-in that never answers must not leave Save spinning). */
   function within(p, ms, what) {
     return new Promise(function (resolve, reject) {
@@ -184,10 +203,22 @@
     if (pca) return Promise.resolve(pca);
     if (!authSupported()) return Promise.reject(new Error("Saving snapshots needs Excel's built-in sign-in (Excel for Windows 2409 or later, or Excel on the web with the workbook in OneDrive)."));
     if (!pcaPromise) {
-      pcaPromise = within(window.msal.createNestablePublicClientApplication({
+      var M = window.msal;
+      pcaPromise = within(M.createNestablePublicClientApplication({
         auth: { clientId: CLIENT_ID, authority: "https://login.microsoftonline.com/" + TENANT_ID },
-        cache: { cacheLocation: "localStorage" }
-      }), 20000, "Excel's sign-in").then(function (p) { pca = p; return p; }, function (e) { pcaPromise = null; throw e; });
+        cache: { cacheLocation: "localStorage" },
+        system: { loggerOptions: { logLevel: M.LogLevel ? M.LogLevel.Verbose : 3, piiLoggingEnabled: false,
+                                   loggerCallback: function (level, message, containsPii) { if (!containsPii) logLine(level, message); } } }
+      }), 20000, "Excel's sign-in").then(function (p) {
+        // createNestablePublicClientApplication quietly falls back to an ordinary browser sign-in when
+        // Excel's bridge isn't there. That route can't work inside the Excel pane, so refuse it clearly.
+        if (!bridgePresent()) {
+          var err = new Error("Excel didn't provide its sign-in bridge to the pane (nested app authentication isn't active here).");
+          err.errorCode = "naa_bridge_missing";
+          throw err;
+        }
+        pca = p; return p;
+      }).catch(function (e) { pcaPromise = null; throw e; });
     }
     return pcaPromise;
   }
@@ -200,6 +231,42 @@
         return within(p.acquireTokenPopup(req), 180000, "The sign-in window");
       });
     }).then(function (r) { return r.accessToken; });
+  }
+
+  /**
+   * "Test sign-in": what the pane can see about Excel's sign-in, then one silent token attempt
+   * (no window). Resolves to plain text to copy into a support note.
+   */
+  /** Forget the signed-in client, so the next sign-in starts fresh (e.g. after fixing the app registration). */
+  function resetClient() { pca = null; pcaPromise = null; }
+
+  function diagnose() {
+    resetClient();
+    var lines = [], t0 = Date.now();
+    function add(k, v) { lines.push(k + ": " + v); }
+    add("Time (UTC)", new Date().toISOString());
+    add("Pane", location.origin + location.pathname);
+    add("Office", (function () { try { return Office.context.diagnostics.platform + " " + Office.context.diagnostics.version; } catch (e) { return "n/a"; } })());
+    add("NestedAppAuth 1.1", (function () { try { return Office.context.requirements.isSetSupported("NestedAppAuth", "1.1"); } catch (e) { return "n/a"; } })());
+    add("MSAL", window.msal ? (window.msal.version || "loaded") : "not loaded");
+    add("App (client) id", CLIENT_ID);
+    add("Authority", "https://login.microsoftonline.com/" + TENANT_ID);
+    add("Expected NAA redirect", "brk-multihub://" + location.host);
+    add("Scopes", SCOPES.join(" "));
+    add("Bridge before init", bridgePresent());
+    return client().then(function (p) {
+      add("Bridge after init", bridgePresent());
+      var acct = null; try { acct = p.getActiveAccount() || (p.getAllAccounts() || [])[0] || null; } catch (e) { /* none */ }
+      add("Account from Excel", acct ? (acct.username || "(no name)") + " · tenant " + (acct.tenantId || "?") : "none");
+      return within(p.acquireTokenSilent({ scopes: SCOPES }), 20000, "Silent sign-in");
+    }).then(function (r) {
+      add("Silent token", "OK · expires " + (r.expiresOn ? new Date(r.expiresOn).toISOString() : "?") + " · scopes " + (r.scopes || []).join(" "));
+    }, function (e) {
+      add("Result", "FAILED · " + describe(e));
+    }).then(function () {
+      add("Took", ((Date.now() - t0) / 1000).toFixed(1) + " s");
+      return lines.join("\n") + "\n\n--- MSAL log (no personal data) ---\n" + authLog.slice(-60).join("\n");
+    });
   }
 
   // ------------------------------------------------------------------ Microsoft Graph
@@ -287,7 +354,7 @@
     CLIENT_ID: CLIENT_ID, TENANT_ID: TENANT_ID, SCOPES: SCOPES, DEFAULT_FOLDER: DEFAULT_FOLDER,
     fileKey: fileKey, imagesFor: imagesFor, nextNumber: nextNumber, imageName: imageName, captionName: captionName,
     encodePath: encodePath, normalizeFolder: normalizeFolder, caption: caption,
-    renderImage: renderImage, authSupported: authSupported, token: token,
+    renderImage: renderImage, authSupported: authSupported, token: token, diagnose: diagnose, describe: describe, resetClient: resetClient,
     listFolder: listFolder, createFile: createFile, folderUrl: folderUrl, save: save, existing: existing
   };
 });

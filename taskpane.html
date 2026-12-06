@@ -77,6 +77,12 @@
     <label>Snapshot folder in your OneDrive (Trade lifecycle › Save snapshot)
       <input id="setSnapFolder" type="text" spellcheck="false" />
     </label>
+    <details>
+      <summary>OneDrive sign-in (Save snapshot)</summary>
+      <p class="hint">Runs one silent sign-in through Excel (no window) and lists what the pane sees. Copy the text into a note if saving fails.</p>
+      <button type="button" id="authTestBtn">Test sign-in</button>
+      <textarea id="authTestOut" rows="10" spellcheck="false" readonly hidden></textarea>
+    </details>
     <label class="check">
       <input id="setAutoOpen" type="checkbox" />
       Open this pane automatically with this workbook
